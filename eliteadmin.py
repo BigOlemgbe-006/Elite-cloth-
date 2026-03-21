@@ -1,0 +1,1515 @@
+"""
+Elite Cloth Store — Standalone Admin Panel
+Runs on http://localhost:5001
+Connects to the same users.db and store.db as the main store.
+All changes sync live with the live store.
+"""
+
+from flask import Flask, render_template_string, request, redirect, url_for, session, jsonify, flash, make_response
+import csv, io
+import sqlite3
+import os
+import json
+import hashlib
+from datetime import datetime
+
+app = Flask(__name__)
+app.secret_key = 'elite-admin-secret-9912'
+
+# ── Same DB files as main store ──
+BASE_DIR   = os.path.dirname(os.path.abspath(__file__))
+USERS_DB   = os.path.join(BASE_DIR, 'users.db')
+STORE_DB   = os.path.join(BASE_DIR, 'store.db')
+ADMIN_PASS = 'Admin@1234'   # same as main app
+
+RATES   = {'USD':1,'NGN':1600,'GBP':0.79,'EUR':0.92,'GHS':15.5}
+SYMBOLS = {'USD':'$','NGN':'₦','GBP':'£','EUR':'€','GHS':'₵'}
+
+# ─────────────────────────────────────────
+# HELPERS
+# ─────────────────────────────────────────
+def get_currency():
+    return session.get('currency', 'USD')
+
+def fmt(usd):
+    cur = get_currency()
+    rate = RATES.get(cur, 1)
+    sym  = SYMBOLS.get(cur, '$')
+    val  = usd * rate
+    if rate >= 100:
+        return sym + f'{val:,.0f}'
+    return sym + f'{val:,.2f}'
+
+def patch_payment_labels():
+    METHOD_NAMES = {
+        'bank':'Bank Transfer','bank transfer':'Bank Transfer',
+        'paypal':'PayPal','ussd':'USSD','crypto':'Crypto',
+        'cash':'Cash on Delivery','cash on delivery':'Cash on Delivery','card':'Card',
+    }
+    try:
+        conn = sqlite3.connect(STORE_DB)
+        c = conn.cursor()
+        try: c.execute('ALTER TABLE orders ADD COLUMN payment_method TEXT DEFAULT ""')
+        except: pass
+        conn.commit()
+        for raw, display in METHOD_NAMES.items():
+            c.execute("UPDATE orders SET payment_method=? WHERE LOWER(TRIM(COALESCE(payment_method,'')))=?", (display, raw))
+        conn.commit()
+        conn.close()
+    except Exception as e:
+        print(f'patch_payment_labels error: {e}')
+
+patch_payment_labels()
+
+def admin_required(f):
+    from functools import wraps
+    @wraps(f)
+    def decorated(*args, **kwargs):
+        if not session.get('admin_logged_in'):
+            return redirect(url_for('admin_login'))
+        return f(*args, **kwargs)
+    return decorated
+
+# ─────────────────────────────────────────
+# BASE STYLE
+# ─────────────────────────────────────────
+BASE_STYLE = """
+@import url('https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=DM+Mono:wght@400;500&family=Inter:wght@300;400;500;600&display=swap');
+*{margin:0;padding:0;box-sizing:border-box;}
+:root{
+  --bg:#0c0c0f;--surface:#16161a;--border:#2a2a35;--gold:#e8b84b;
+  --gold2:#f5d580;--white:#f0f0f5;--gray:#8888a0;--red:#ff4757;
+  --green:#2ed573;--blue:#3d8ef8;--purple:#a855f7;
+}
+[data-theme="dark"]{--bg:#0c0c0f;--surface:#16161a;--border:#2a2a35;--gold:#e8b84b;--gold2:#f5d580;--white:#f0f0f5;--gray:#8888a0;}
+[data-theme="midnight"]{--bg:#060714;--surface:#0e0f24;--border:#1e2040;--gold:#818cf8;--gold2:#a5b4fc;--white:#e2e8ff;--gray:#6b7280;}
+[data-theme="forest"]{--bg:#061208;--surface:#0d1f10;--border:#1a3a1d;--gold:#4ade80;--gold2:#86efac;--white:#f0fff4;--gray:#6b9970;}
+[data-theme="crimson"]{--bg:#120608;--surface:#1f0d10;--border:#3a1a1d;--gold:#f43f5e;--gold2:#fb7185;--white:#fff0f3;--gray:#997080;}
+[data-theme="ocean"]{--bg:#040e1a;--surface:#071828;--border:#0d2d45;--gold:#38bdf8;--gold2:#7dd3fc;--white:#f0f9ff;--gray:#607d8b;}
+[data-theme="gold"]{--bg:#110e00;--surface:#1c1800;--border:#332e00;--gold:#f59e0b;--gold2:#fcd34d;--white:#fffbeb;--gray:#927c3a;}
+[data-theme="purple"]{--bg:#0d0714;--surface:#150e20;--border:#2a1a40;--gold:#c084fc;--gold2:#e9d5ff;--white:#faf5ff;--gray:#9d7ec0;}
+[data-theme="light"]{--bg:#f5f5f7;--surface:#ffffff;--border:#e0e0e8;--gold:#c9a84c;--gold2:#e8c97a;--white:#0a0a0a;--gray:#555570;--red:#dc2626;--green:#16a34a;--blue:#2563eb;}
+body{font-family:'Inter',sans-serif;background:var(--bg);color:var(--white);min-height:100vh;}
+a{text-decoration:none;color:inherit;}
+input,select,textarea{font-family:'Inter',sans-serif;}
+button{font-family:'Inter',sans-serif;cursor:pointer;}
+.layout{display:flex;min-height:100vh;}
+.sidebar{width:240px;min-height:100vh;background:var(--surface);border-right:1px solid var(--border);display:flex;flex-direction:column;position:fixed;top:0;left:0;bottom:0;z-index:100;transition:width 0.25s ease;overflow:hidden;}
+.sidebar-logo{padding:28px 24px 20px;font-family:'Syne',sans-serif;font-size:15px;font-weight:800;letter-spacing:2px;color:var(--gold);border-bottom:1px solid var(--border);}
+.sidebar-logo span{display:block;font-size:10px;color:var(--gray);font-weight:400;letter-spacing:1px;margin-top:3px;}
+.nav-section{padding:16px 12px 8px;font-size:10px;font-weight:600;color:var(--gray);letter-spacing:1.5px;text-transform:uppercase;}
+.nav-item{display:flex;align-items:center;gap:10px;padding:10px 16px;border-radius:8px;margin:2px 8px;font-size:13px;font-weight:500;color:var(--gray);transition:all 0.15s;cursor:pointer;}
+.nav-item:hover{background:rgba(232,184,75,0.08);color:var(--white);}
+.nav-item.active{background:rgba(232,184,75,0.12);color:var(--gold);}
+.nav-item .icon{font-size:16px;width:20px;text-align:center;}
+.sidebar-bottom{margin-top:auto;padding:16px;border-top:1px solid var(--border);}
+.cur-select{width:100%;padding:8px 10px;background:var(--bg);border:1px solid var(--border);border-radius:6px;color:var(--white);font-size:12px;margin-bottom:10px;}
+.logout-btn{width:100%;padding:9px;background:rgba(255,71,87,0.1);color:var(--red);border:1px solid rgba(255,71,87,0.2);border-radius:6px;font-size:12px;font-weight:600;}
+.logout-btn:hover{background:rgba(255,71,87,0.2);}
+.theme-dot{width:100%;aspect-ratio:1;border-radius:6px;cursor:pointer;transition:transform 0.15s,box-shadow 0.15s;}
+.theme-dot:hover{transform:scale(1.15);}
+.theme-dot.active{box-shadow:0 0 0 3px var(--gold);transform:scale(1.1);}
+.main{margin-left:240px;padding:32px 36px;min-height:100vh;transition:margin-left 0.25s ease;}
+.sidebar.collapsed{width:60px;}
+.sidebar.collapsed .nav-label,.sidebar.collapsed .nav-section,.sidebar.collapsed .sidebar-logo span,.sidebar.collapsed .sidebar-bottom{display:none;}
+.sidebar.collapsed .sidebar-logo{font-size:18px;padding:20px 0;text-align:center;letter-spacing:0;}
+.sidebar.collapsed .nav-item{justify-content:center;padding:13px 0;margin:2px 4px;}
+.sidebar.collapsed .nav-item .icon{width:auto;font-size:22px;}
+.layout.collapsed .main{margin-left:60px;}
+.nav-label{transition:opacity 0.2s;}
+.toggle-btn{position:fixed;top:16px;left:208px;z-index:200;width:32px;height:32px;border-radius:50%;background:var(--gold);border:none;cursor:pointer;display:flex;align-items:center;justify-content:center;font-size:18px;font-weight:900;color:#000;line-height:1;transition:left 0.25s ease;box-shadow:0 2px 12px rgba(0,0,0,0.4);}
+.toggle-btn.collapsed{left:28px;}
+.page-header{display:flex;align-items:center;justify-content:space-between;margin-bottom:32px;}
+.page-title{font-family:'Syne',sans-serif;font-size:26px;font-weight:800;}
+.page-title span{color:var(--gold);}
+.live-badge{display:flex;align-items:center;gap:8px;background:rgba(46,213,115,0.1);border:1px solid rgba(46,213,115,0.25);padding:6px 14px;border-radius:20px;font-size:12px;color:var(--green);font-weight:600;}
+.live-dot{width:7px;height:7px;border-radius:50%;background:var(--green);animation:pulse 1.5s infinite;}
+@keyframes pulse{0%,100%{opacity:1;}50%{opacity:0.4;}}
+.stats-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-bottom:32px;}
+.stat-card{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:20px 22px;position:relative;overflow:hidden;}
+.stat-card::before{content:'';position:absolute;top:0;right:0;width:60px;height:60px;border-radius:0 0 0 60px;opacity:0.15;}
+.stat-card.gold::before{background:var(--gold);}
+.stat-card.blue::before{background:var(--blue);}
+.stat-card.green::before{background:var(--green);}
+.stat-card.red::before{background:var(--red);}
+.stat-label{font-size:11px;font-weight:600;color:var(--gray);text-transform:uppercase;letter-spacing:1px;margin-bottom:10px;}
+.stat-value{font-family:'Syne',sans-serif;font-size:28px;font-weight:800;color:var(--white);}
+.stat-sub{font-size:11px;color:var(--gray);margin-top:4px;}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:12px;overflow:hidden;margin-bottom:24px;}
+.card-header{padding:16px 22px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;}
+.card-title{font-family:'Syne',sans-serif;font-size:15px;font-weight:700;}
+.search-input{padding:8px 14px;background:var(--bg);border:1px solid var(--border);border-radius:6px;color:var(--white);font-size:13px;width:220px;outline:none;}
+.search-input:focus{border-color:var(--gold);}
+table{width:100%;border-collapse:collapse;}
+th{padding:11px 16px;text-align:left;font-size:10px;font-weight:700;color:var(--gray);text-transform:uppercase;letter-spacing:1px;border-bottom:1px solid var(--border);background:rgba(0,0,0,0.2);}
+td{padding:13px 16px;font-size:13px;border-bottom:1px solid rgba(255,255,255,0.04);}
+tr:last-child td{border-bottom:none;}
+tr:hover td{background:rgba(255,255,255,0.02);}
+.badge{padding:3px 10px;border-radius:20px;font-size:11px;font-weight:600;}
+.badge-men{background:rgba(61,142,248,0.15);color:var(--blue);}
+.badge-women{background:rgba(168,85,247,0.15);color:var(--purple);}
+.badge-kids{background:rgba(232,184,75,0.15);color:var(--gold);}
+.badge-confirmed{background:rgba(232,184,75,0.15);color:var(--gold);}
+.badge-processing{background:rgba(61,142,248,0.15);color:var(--blue);}
+.badge-shipped{background:rgba(168,85,247,0.15);color:var(--purple);}
+.badge-delivered{background:rgba(46,213,115,0.15);color:var(--green);}
+.badge-cancelled{background:rgba(255,71,87,0.15);color:var(--red);}
+.badge-verified{background:rgba(46,213,115,0.15);color:var(--green);}
+.badge-unverified{background:rgba(255,71,87,0.15);color:var(--red);}
+.btn{padding:8px 16px;border-radius:6px;font-size:12px;font-weight:600;border:none;cursor:pointer;transition:all 0.15s;}
+.btn-gold{background:var(--gold);color:#000;}
+.btn-gold:hover{background:var(--gold2);}
+.btn-danger{background:rgba(255,71,87,0.12);color:var(--red);border:1px solid rgba(255,71,87,0.2);}
+.btn-danger:hover{background:rgba(255,71,87,0.25);}
+.btn-ghost{background:rgba(255,255,255,0.05);color:var(--white);border:1px solid var(--border);}
+.btn-ghost:hover{background:rgba(255,255,255,0.1);}
+.btn-green{background:rgba(46,213,115,0.12);color:var(--green);border:1px solid rgba(46,213,115,0.2);}
+.editable{display:inline-flex;align-items:center;gap:6px;}
+.edit-input{padding:4px 8px;background:var(--bg);border:1.5px solid var(--gold);border-radius:5px;color:var(--white);font-size:13px;width:90px;outline:none;font-family:'DM Mono',monospace;display:none;}
+.edit-btn{padding:3px 8px;font-size:10px;background:rgba(232,184,75,0.1);color:var(--gold);border:1px solid rgba(232,184,75,0.2);border-radius:4px;}
+.save-btn{padding:3px 8px;font-size:10px;background:var(--gold);color:#000;border:none;border-radius:4px;display:none;font-weight:700;}
+.cancel-btn{padding:3px 8px;font-size:10px;background:rgba(255,71,87,0.1);color:var(--red);border:1px solid rgba(255,71,87,0.2);border-radius:4px;display:none;}
+.modal-overlay{position:fixed;inset:0;background:rgba(0,0,0,0.7);z-index:500;display:none;align-items:center;justify-content:center;overflow-y:auto;padding:24px 0;}
+.modal-overlay.open{display:flex;}
+.modal{background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:32px;width:480px;max-width:95vw;max-height:90vh;overflow-y:auto;margin:auto;}
+.modal h3{font-family:'Syne',sans-serif;font-size:18px;font-weight:700;margin-bottom:20px;}
+.form-group{margin-bottom:16px;}
+.form-label{font-size:12px;font-weight:600;color:var(--gray);text-transform:uppercase;letter-spacing:0.5px;margin-bottom:6px;display:block;}
+.form-input{width:100%;padding:10px 14px;background:var(--bg);border:1px solid var(--border);border-radius:8px;color:var(--white);font-size:14px;outline:none;}
+.form-input:focus{border-color:var(--gold);}
+.form-row{display:grid;grid-template-columns:1fr 1fr;gap:12px;}
+select.form-input{cursor:pointer;}
+.flash{padding:12px 18px;border-radius:8px;margin-bottom:20px;font-size:13px;font-weight:500;}
+.flash.success{background:rgba(46,213,115,0.1);border:1px solid rgba(46,213,115,0.2);color:var(--green);}
+.flash.error{background:rgba(255,71,87,0.1);border:1px solid rgba(255,71,87,0.2);color:var(--red);}
+.login-wrap{min-height:100vh;display:flex;align-items:center;justify-content:center;background:var(--bg);}
+.login-card{background:var(--surface);border:1px solid var(--border);border-radius:20px;padding:48px 44px;width:400px;text-align:center;}
+.login-logo{font-family:'Syne',sans-serif;font-size:22px;font-weight:800;color:var(--gold);letter-spacing:3px;margin-bottom:6px;}
+.login-sub{font-size:12px;color:var(--gray);margin-bottom:36px;}
+.tabs{display:flex;border-bottom:1px solid var(--border);margin-bottom:24px;}
+.tab{padding:12px 22px;font-size:13px;font-weight:600;color:var(--gray);cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px;transition:all 0.15s;}
+.tab.active{color:var(--gold);border-bottom-color:var(--gold);}
+@media(max-width:900px){.stats-grid{grid-template-columns:1fr 1fr;}}
+"""
+
+# ─────────────────────────────────────────
+# SIDEBAR NAV HELPER
+# ─────────────────────────────────────────
+def sidebar(active='dashboard'):
+    cur = session.get('currency', 'USD')
+    items = [
+        ('dashboard', '📊', 'Dashboard', '/admin-panel'),
+        ('products',  '🛍️', 'Products',  '/admin-panel/products'),
+        ('orders',    '📦', 'Orders',    '/admin-panel/orders'),
+        ('users',     '👥', 'Users',     '/admin-panel/users'),
+        ('reviews',   '⭐', 'Reviews',   '/admin-panel/reviews'),
+    ]
+    nav = ''
+    for k,icon,label,url in items:
+        cls = 'nav-item active' if active==k else 'nav-item'
+        nav += f'<a href="{url}" class="{cls}"><span class="icon">{icon}</span><span class="nav-label">{label}</span></a>'
+    return f'''
+<div class="sidebar" id="adminSidebar">
+  <div class="sidebar-logo">ELITE CLOTH<span>ADMIN PANEL · PORT 5001</span></div>
+  <div class="nav-section">Main</div>
+  {nav}
+  <div class="sidebar-bottom">
+    <form method="POST" action="/admin-panel/currency">
+      <select name="currency" class="cur-select" onchange="this.form.submit()">
+        {''.join(f'<option value="{c}" {"selected" if cur==c else ""}>{s} {c}</option>' for c,s in SYMBOLS.items())}
+      </select>
+    </form>
+    <div style="margin-bottom:10px;">
+      <div style="font-size:10px;font-weight:600;color:var(--gray);text-transform:uppercase;letter-spacing:1px;margin-bottom:8px;">Theme</div>
+      <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:5px;" id="themePicker">
+        <div class="theme-dot" data-theme="dark"     title="Dark"     style="background:#0c0c0f;border:2px solid #e8b84b;"></div>
+        <div class="theme-dot" data-theme="midnight" title="Midnight" style="background:#060714;border:2px solid #818cf8;"></div>
+        <div class="theme-dot" data-theme="forest"   title="Forest"   style="background:#061208;border:2px solid #4ade80;"></div>
+        <div class="theme-dot" data-theme="crimson"  title="Crimson"  style="background:#120608;border:2px solid #f43f5e;"></div>
+        <div class="theme-dot" data-theme="ocean"    title="Ocean"    style="background:#040e1a;border:2px solid #38bdf8;"></div>
+        <div class="theme-dot" data-theme="gold"     title="Gold"     style="background:#110e00;border:2px solid #f59e0b;"></div>
+        <div class="theme-dot" data-theme="purple"   title="Purple"   style="background:#0d0714;border:2px solid #c084fc;"></div>
+        <div class="theme-dot" data-theme="light"    title="Light"    style="background:#f5f5f7;border:2px solid #c9a84c;"></div>
+      </div>
+    </div>
+    <a href="http://localhost:5000/store" target="_blank" class="btn btn-ghost" style="display:block;text-align:center;margin-bottom:8px;font-size:12px;">🔗 Open Live Store</a>
+    <form method="POST" action="/admin-panel/logout"><button class="logout-btn">⬡ Logout</button></form>
+  </div>
+</div>'''
+
+def page(content, active='dashboard', title='Admin'):
+    flashes = ''.join(f'<div class="flash {cat}">{msg}</div>' for cat,msg in (session.pop('_flashes', None) or []))
+    return f'''<!DOCTYPE html><html><head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{title} — Elite Admin</title>
+<style>{BASE_STYLE}</style>
+</head><body>
+<button class="toggle-btn" id="sidebarToggle" onclick="toggleSidebar()" title="Toggle Sidebar">❮</button>
+<div class="layout" id="adminLayout">
+{sidebar(active)}
+<div class="main" id="adminMain">
+{flashes}
+{content}
+</div></div>
+<script>
+function editInline(field, id, currentVal) {{
+    document.getElementById('disp-'+field+'-'+id).style.display='none';
+    document.getElementById('edit-btn-'+field+'-'+id).style.display='none';
+    const inp = document.getElementById('inp-'+field+'-'+id);
+    inp.style.display='inline-block'; inp.value=currentVal; inp.focus();
+    document.getElementById('save-btn-'+field+'-'+id).style.display='inline-block';
+    document.getElementById('cancel-btn-'+field+'-'+id).style.display='inline-block';
+}}
+function cancelInline(field, id) {{
+    document.getElementById('disp-'+field+'-'+id).style.display='inline';
+    document.getElementById('edit-btn-'+field+'-'+id).style.display='inline-block';
+    document.getElementById('inp-'+field+'-'+id).style.display='none';
+    document.getElementById('save-btn-'+field+'-'+id).style.display='none';
+    document.getElementById('cancel-btn-'+field+'-'+id).style.display='none';
+}}
+function saveInline(field, id, route) {{
+    const val = document.getElementById('inp-'+field+'-'+id).value;
+    fetch(route, {{method:'POST',headers:{{'Content-Type':'application/json'}},body:JSON.stringify({{[field]:val}})}})
+    .then(r=>r.json()).then(d=>{{
+        if(d.success){{
+            document.getElementById('disp-'+field+'-'+id).textContent = d.display || val;
+            cancelInline(field, id);
+            showToast('✅ '+field+' updated');
+        }}
+    }});
+}}
+function showToast(msg){{
+    const t=document.createElement('div');
+    t.style.cssText='position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:#e8b84b;color:#000;padding:12px 28px;border-radius:40px;font-size:13px;font-weight:700;z-index:9999;';
+    t.textContent=msg; document.body.appendChild(t); setTimeout(()=>t.remove(),2500);
+}}
+(function updatePriceLabels() {{
+    const RATES   = {{USD:1,NGN:1600,GBP:0.79,EUR:0.92,GHS:15.5}};
+    const SYMBOLS = {{USD:'$',NGN:'₦',GBP:'£',EUR:'€',GHS:'₵'}};
+    const curSel = document.querySelector('.cur-select');
+    const cur = curSel ? curSel.value : 'USD';
+    const sym = SYMBOLS[cur] || '$';
+    const rate = RATES[cur] || 1;
+    function setLabel(id, lbl) {{
+        const el = document.getElementById(id);
+        if (el) el.textContent = lbl + ' in ' + cur + ' (' + sym + ')';
+    }}
+    function setPlaceholder(id) {{
+        const el = document.getElementById(id);
+        if (el) el.placeholder = 'e.g. ' + (rate >= 100 ? Math.round(25 * rate).toLocaleString() : (25 * rate).toFixed(2));
+    }}
+    document.addEventListener('DOMContentLoaded', () => {{
+        setLabel('addPriceLbl', 'Price');
+        setLabel('editPriceLbl', 'Price');
+        setPlaceholder('addPriceInput');
+        setPlaceholder('edit-price');
+        const sel = document.querySelector('.cur-select');
+        if (sel) sel.addEventListener('change', () => {{
+            const c2 = sel.value;
+            const s2 = SYMBOLS[c2] || '$';
+            ['addPriceLbl','editPriceLbl'].forEach(id => {{
+                const el = document.getElementById(id);
+                if (el) el.textContent = 'Price in ' + c2 + ' (' + s2 + ')';
+            }});
+        }});
+    }});
+}})();
+
+function onCoverSelected(input) {{
+    const file = input.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = function(e) {{
+        document.getElementById('coverPreviewImg').src = e.target.result;
+        document.getElementById('coverFileName').textContent = file.name;
+        document.getElementById('coverUploadLabel').style.display = 'none';
+        document.getElementById('coverPreviewWrap').style.display = 'block';
+        document.getElementById('coverPickerArea').style.borderColor = 'var(--green)';
+        document.getElementById('coverPickerArea').style.background = 'rgba(46,213,115,0.04)';
+    }};
+    reader.readAsDataURL(file);
+}}
+function removeCover() {{
+    document.getElementById('coverFileInput').value = '';
+    document.getElementById('coverPreviewImg').src = '';
+    document.getElementById('coverFileName').textContent = '';
+    document.getElementById('coverUploadLabel').style.display = 'flex';
+    document.getElementById('coverPreviewWrap').style.display = 'none';
+    document.getElementById('coverPickerArea').style.borderColor = 'var(--gold)';
+    document.getElementById('coverPickerArea').style.background = 'rgba(232,184,75,0.04)';
+}}
+function setVariantCount(n) {{
+    document.getElementById('variantCountInput').value = n;
+    [1,2,3].forEach(i => {{
+        const row = document.getElementById('vrow'+i);
+        const btn = document.getElementById('varCount'+i);
+        if (row) row.style.display = i <= n ? 'block' : 'none';
+        if (btn) {{
+            btn.style.borderColor = i === n ? 'var(--gold)' : 'var(--border)';
+            btn.style.color = i === n ? 'var(--gold)' : 'var(--gray)';
+        }}
+        const inp = document.querySelector('input[name="price_'+i+'"]');
+        if (inp) inp.required = i <= n && i === 1;
+    }});
+    updateVariantPriceLabels();
+}}
+function updateVariantPriceLabels() {{
+    const RATES   = {{USD:1,NGN:1600,GBP:0.79,EUR:0.92,GHS:15.5}};
+    const SYMBOLS = {{USD:'$',NGN:'₦',GBP:'£',EUR:'€',GHS:'₵'}};
+    const saved = JSON.parse(localStorage.getItem('elite_settings') || '{{}}');
+    const cur = saved.currency || 'USD';
+    const sym = SYMBOLS[cur] || '$';
+    [1,2,3].forEach(i => {{
+        const lbl = document.getElementById('priceLbl'+i);
+        if (lbl) lbl.textContent = 'Price in ' + cur + ' (' + sym + ')';
+    }});
+}}
+function previewVariantImg(input, num) {{
+    const file = input.files[0];
+    if (!file) return;
+    document.getElementById('imgTxt'+num).textContent = file.name;
+    const reader = new FileReader();
+    reader.onload = e => {{
+        const prev = document.getElementById('imgPrev'+num);
+        if (prev) {{ prev.src = e.target.result; prev.style.display = 'block'; }}
+    }};
+    reader.readAsDataURL(file);
+}}
+document.addEventListener('DOMContentLoaded', () => {{
+    setVariantCount(1);
+}});
+function previewImg(input) {{
+    const file = input.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = e => {{
+        const preview = document.getElementById('imgPreview');
+        if (preview) {{ preview.src = e.target.result; preview.style.display = 'block'; }}
+    }};
+    reader.readAsDataURL(file);
+}}
+function toggleSidebar() {{
+    const sidebar = document.getElementById('adminSidebar');
+    const layout  = document.getElementById('adminLayout');
+    const btn     = document.getElementById('sidebarToggle');
+    const collapsed = sidebar.classList.toggle('collapsed');
+    layout.classList.toggle('collapsed', collapsed);
+    btn.classList.toggle('collapsed', collapsed);
+    btn.textContent = collapsed ? '❯' : '❮';
+    localStorage.setItem('elite_admin_sidebar', collapsed ? '1' : '0');
+}}
+document.addEventListener('DOMContentLoaded', () => {{
+    const savedState = localStorage.getItem('elite_admin_sidebar');
+    if (savedState === '1') {{
+        const sidebar = document.getElementById('adminSidebar');
+        const layout  = document.getElementById('adminLayout');
+        const btn     = document.getElementById('sidebarToggle');
+        if(sidebar) sidebar.classList.add('collapsed');
+        if(layout)  layout.classList.add('collapsed');
+        if(btn)  {{ btn.classList.add('collapsed'); btn.textContent = '❯'; }}
+    }}
+}});
+function confirmDelete(msg, url){{if(confirm(msg)) window.location=url;}}
+function updateBulkBar(){{
+    const checked = document.querySelectorAll('.prod-chk:checked');
+    const bar = document.getElementById('bulkBar');
+    document.getElementById('bulkCount').textContent = checked.length;
+    bar.style.display = checked.length > 0 ? 'flex' : 'none';
+}}
+function toggleAllProds(chk){{
+    document.querySelectorAll('.prod-chk').forEach(c => {{ c.checked = chk.checked; }});
+    updateBulkBar();
+}}
+function selectAllProds(){{
+    document.querySelectorAll('.prod-chk').forEach(c => {{ c.checked = true; }});
+    updateBulkBar();
+}}
+function bulkDelete(){{
+    const ids = Array.from(document.querySelectorAll('.prod-chk:checked')).map(c => c.value);
+    if(ids.length === 0) return;
+    if(!confirm('Delete ' + ids.length + ' product(s)? This cannot be undone.')) return;
+    fetch('/admin-panel/products/bulk-delete', {{
+        method: 'POST',
+        headers: {{'Content-Type': 'application/json'}},
+        body: JSON.stringify({{ids}})
+    }}).then(r => r.json()).then(d => {{
+        if(d.success){{
+            ids.forEach(id => {{
+                const row = document.getElementById('prow-' + id);
+                if(row) row.remove();
+            }});
+            showToast('✅ ' + ids.length + ' product(s) deleted!');
+            document.getElementById('bulkBar').style.display = 'none';
+            document.getElementById('selectAllChk').checked = false;
+        }}
+    }}).catch(() => showToast('❌ Delete failed'));
+}}
+function openModal(id){{document.getElementById(id).classList.add('open');document.body.style.overflow='hidden';}}
+function closeModal(id){{document.getElementById(id).classList.remove('open');document.body.style.overflow='';}}
+
+// ── CLOSE MODAL WHEN CLICKING OUTSIDE (ON THE OVERLAY) ──
+document.addEventListener('click', function(e) {{
+    if (e.target.classList.contains('modal-overlay') && e.target.classList.contains('open')) {{
+        e.target.classList.remove('open');
+        document.body.style.overflow='';
+    }}
+}});
+
+const THEMES = {{
+  dark:     {{'--bg':'#0c0c0f','--surface':'#16161a','--border':'#2a2a35','--gold':'#e8b84b','--gold2':'#f5d580','--white':'#f0f0f5','--gray':'#8888a0'}},
+  midnight: {{'--bg':'#060714','--surface':'#0e0f24','--border':'#1e2040','--gold':'#818cf8','--gold2':'#a5b4fc','--white':'#e2e8ff','--gray':'#6b7280'}},
+  forest:   {{'--bg':'#061208','--surface':'#0d1f10','--border':'#1a3a1d','--gold':'#4ade80','--gold2':'#86efac','--white':'#f0fff4','--gray':'#6b9970'}},
+  crimson:  {{'--bg':'#120608','--surface':'#1f0d10','--border':'#3a1a1d','--gold':'#f43f5e','--gold2':'#fb7185','--white':'#fff0f3','--gray':'#997080'}},
+  ocean:    {{'--bg':'#040e1a','--surface':'#071828','--border':'#0d2d45','--gold':'#38bdf8','--gold2':'#7dd3fc','--white':'#f0f9ff','--gray':'#607d8b'}},
+  gold:     {{'--bg':'#110e00','--surface':'#1c1800','--border':'#332e00','--gold':'#f59e0b','--gold2':'#fcd34d','--white':'#fffbeb','--gray':'#927c3a'}},
+  purple:   {{'--bg':'#0d0714','--surface':'#150e20','--border':'#2a1a40','--gold':'#c084fc','--gold2':'#e9d5ff','--white':'#faf5ff','--gray':'#9d7ec0'}},
+  light:    {{'--bg':'#f5f5f7','--surface':'#ffffff','--border':'#e0e0e8','--gold':'#c9a84c','--gold2':'#e8c97a','--white':'#0a0a0a','--gray':'#555570','--red':'#dc2626','--green':'#16a34a','--blue':'#2563eb'}},
+}};
+function applyTheme(name) {{
+  const t = THEMES[name];
+  if (!t) return;
+  document.documentElement.setAttribute('data-theme', name);
+  Object.entries(t).forEach(([k,v]) => document.documentElement.style.setProperty(k,v));
+  localStorage.setItem('elite_admin_theme', name);
+  document.querySelectorAll('.theme-dot').forEach(d => {{
+    d.classList.toggle('active', d.dataset.theme === name);
+  }});
+}}
+(function() {{
+  const saved = localStorage.getItem('elite_admin_theme') || 'dark';
+  applyTheme(saved);
+  document.addEventListener('DOMContentLoaded', () => {{
+    document.querySelectorAll('.theme-dot').forEach(dot => {{
+      dot.addEventListener('click', () => applyTheme(dot.dataset.theme));
+    }});
+    const current = localStorage.getItem('elite_admin_theme') || 'dark';
+    const activeDot = document.querySelector(`.theme-dot[data-theme="${{current}}"]`);
+    if (activeDot) activeDot.classList.add('active');
+  }});
+}})();
+</script>
+</body></html>'''
+
+# ─────────────────────────────────────────
+# AUTH
+# ─────────────────────────────────────────
+@app.route('/admin-panel', methods=['GET'])
+@app.route('/admin-panel/dashboard', methods=['GET'])
+@admin_required
+def admin_dashboard():
+    conn_s = sqlite3.connect(STORE_DB)
+    cs = conn_s.cursor()
+    cs.execute('SELECT COUNT(*) FROM products')
+    total_products = cs.fetchone()[0]
+    cs.execute('SELECT COUNT(*) FROM orders')
+    total_orders = cs.fetchone()[0]
+    cs.execute('SELECT COALESCE(SUM(total),0) FROM orders')
+    total_rev = cs.fetchone()[0]
+    cs.execute('SELECT COUNT(*) FROM orders WHERE status="confirmed" OR status="processing"')
+    pending = cs.fetchone()[0]
+    cs.execute('SELECT COUNT(*) FROM products WHERE stock <= 5')
+    low_stock = cs.fetchone()[0]
+    try:
+        cs.execute('SELECT id,user_email,total,status,created_at,payment_method FROM orders ORDER BY id DESC LIMIT 8')
+    except:
+        cs.execute('SELECT id,user_email,total,status,created_at FROM orders ORDER BY id DESC LIMIT 8')
+    recent_orders = cs.fetchall()
+    conn_s.close()
+    conn_u = sqlite3.connect(USERS_DB)
+    cu = conn_u.cursor()
+    cu.execute('SELECT COUNT(*) FROM users')
+    total_users = cu.fetchone()[0]
+    conn_u.close()
+
+    orders_html = ''.join(f'''<tr>
+        <td><span style="font-family:'DM Mono',monospace;color:var(--gold)">#{r[0]}</span></td>
+        <td style="color:var(--gray);font-size:12px">{r[1]}</td>
+        <td style="font-weight:600">{fmt(r[2])}</td>
+        <td><span class="badge badge-{r[3]}">{r[3]}</span></td>
+        <td style="color:var(--gray);font-size:12px">{r[4]}</td>
+        <td><a href="/admin-panel/orders/{r[0]}" class="btn btn-ghost" style="padding:5px 10px;font-size:11px;">View</a></td>
+    </tr>''' for r in recent_orders)
+
+    # Sales chart data - last 14 days
+    from datetime import timedelta
+    conn_chart = sqlite3.connect(STORE_DB)
+    cc = conn_chart.cursor()
+    chart_labels = []
+    chart_revenue = []
+    chart_orders = []
+    for i in range(13, -1, -1):
+        day = (datetime.now() - timedelta(days=i)).strftime('%Y-%m-%d')
+        label = (datetime.now() - timedelta(days=i)).strftime('%b %d')
+        cc.execute('SELECT COALESCE(SUM(total),0), COUNT(*) FROM orders WHERE created_at LIKE ?', (day+'%',))
+        row = cc.fetchone()
+        chart_labels.append(label)
+        chart_revenue.append(round(row[0] * RATES.get(get_currency(),1), 2))
+        chart_orders.append(row[1])
+    conn_chart.close()
+
+    # Low stock products
+    conn_ls = sqlite3.connect(STORE_DB)
+    cls = conn_ls.cursor()
+    cls.execute('SELECT id, name, category, stock FROM products WHERE stock <= 5 ORDER BY stock ASC LIMIT 10')
+    low_stock_items = cls.fetchall()
+    conn_ls.close()
+    low_stock_html = ''.join(f'''<tr>
+        <td><strong>{ls[1]}</strong></td>
+        <td><span class="badge badge-{ls[2].lower()}">{ls[2]}</span></td>
+        <td style="color:{'var(--red)' if ls[3]==0 else 'var(--gold)'};font-weight:700;">{ls[3]} {"(Out)" if ls[3]==0 else "left"}</td>
+        <td><a href="/admin-panel/products" class="btn btn-ghost" style="padding:4px 8px;font-size:11px;">Restock</a></td>
+    </tr>''' for ls in low_stock_items) if low_stock_items else '<tr><td colspan="4" style="color:var(--green);text-align:center;padding:20px;">✓ All products well stocked</td></tr>'
+
+    import json as _json
+    chart_labels_json = _json.dumps(chart_labels)
+    chart_revenue_json = _json.dumps(chart_revenue)
+    chart_orders_json = _json.dumps(chart_orders)
+
+    content = f'''
+<div class="page-header">
+  <div class="page-title">Admin <span>Dashboard</span></div>
+  <div class="live-badge"><div class="live-dot"></div>LIVE SYNC WITH STORE</div>
+</div>
+<div class="stats-grid">
+  <div class="stat-card gold">
+    <div class="stat-label">💰 Total Revenue</div>
+    <div class="stat-value">{fmt(total_rev)}</div>
+    <div class="stat-sub">All time</div>
+  </div>
+  <div class="stat-card blue">
+    <div class="stat-label">📦 Total Orders</div>
+    <div class="stat-value">{total_orders}</div>
+    <div class="stat-sub">{pending} pending</div>
+  </div>
+  <div class="stat-card green">
+    <div class="stat-label">👥 Total Users</div>
+    <div class="stat-value">{total_users}</div>
+  </div>
+  <div class="stat-card red">
+    <div class="stat-label">🛍️ Products</div>
+    <div class="stat-value">{total_products}</div>
+    <div class="stat-sub" style="color:{{'var(--red)' if low_stock else 'var(--gray)'}}">{'⚠️ '+str(low_stock)+' low stock' if low_stock else 'All good'}</div>
+  </div>
+</div>
+
+<div style="display:grid;grid-template-columns:1fr 1fr;gap:20px;margin-bottom:20px;">
+  <div class="card" style="padding:20px;">
+    <div class="card-header" style="padding:0 0 16px 0;border:none;">
+      <div class="card-title">📈 Revenue — Last 14 Days</div>
+    </div>
+    <canvas id="revenueChart" height="160"></canvas>
+  </div>
+  <div class="card" style="padding:20px;">
+    <div class="card-header" style="padding:0 0 16px 0;border:none;">
+      <div class="card-title">📦 Orders — Last 14 Days</div>
+    </div>
+    <canvas id="ordersChart" height="160"></canvas>
+  </div>
+</div>
+
+<div style="display:grid;grid-template-columns:1fr 1fr;gap:20px;margin-bottom:20px;">
+  <div class="card">
+    <div class="card-header"><div class="card-title">⚠️ Low Stock Alerts</div><a href="/admin-panel/products" class="btn btn-ghost">View All</a></div>
+    <table><thead><tr><th>Product</th><th>Category</th><th>Stock</th><th>Action</th></tr></thead>
+    <tbody>{low_stock_html}</tbody></table>
+  </div>
+  <div class="card">
+    <div class="card-header"><div class="card-title">🕐 Recent Orders</div><a href="/admin-panel/orders" class="btn btn-ghost">View All</a></div>
+    <table><thead><tr><th>#</th><th>Customer</th><th>Total</th><th>Status</th><th>Action</th></tr></thead>
+    <tbody>{"".join(f'''<tr>
+        <td><span style="font-family:DM Mono,monospace;color:var(--gold)">#{r[0]}</span></td>
+        <td style="color:var(--gray);font-size:12px">{r[1]}</td>
+        <td style="font-weight:600">{fmt(r[2])}</td>
+        <td><span class="badge badge-{r[3]}">{r[3]}</span></td>
+        <td><a href="/admin-panel/orders/{r[0]}" class="btn btn-ghost" style="padding:5px 10px;font-size:11px;">View</a></td>
+    </tr>''' for r in recent_orders)}</tbody></table>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script>
+(function(){{
+  const labels = {chart_labels_json};
+  const revenue = {chart_revenue_json};
+  const orders = {chart_orders_json};
+  const gridColor = 'rgba(255,255,255,0.06)';
+  const textColor = '#8888a0';
+
+  new Chart(document.getElementById('revenueChart'), {{
+    type: 'line',
+    data: {{
+      labels,
+      datasets: [{{
+        label: 'Revenue',
+        data: revenue,
+        borderColor: '#e8b84b',
+        backgroundColor: 'rgba(232,184,75,0.08)',
+        borderWidth: 2,
+        pointBackgroundColor: '#e8b84b',
+        pointRadius: 3,
+        fill: true,
+        tension: 0.4
+      }}]
+    }},
+    options: {{
+      responsive: true,
+      plugins: {{ legend: {{ display: false }} }},
+      scales: {{
+        x: {{ ticks: {{ color: textColor, font: {{ size: 10 }} }}, grid: {{ color: gridColor }} }},
+        y: {{ ticks: {{ color: textColor, font: {{ size: 10 }} }}, grid: {{ color: gridColor }} }}
+      }}
+    }}
+  }});
+
+  new Chart(document.getElementById('ordersChart'), {{
+    type: 'bar',
+    data: {{
+      labels,
+      datasets: [{{
+        label: 'Orders',
+        data: orders,
+        backgroundColor: 'rgba(61,142,248,0.7)',
+        borderRadius: 4
+      }}]
+    }},
+    options: {{
+      responsive: true,
+      plugins: {{ legend: {{ display: false }} }},
+      scales: {{
+        x: {{ ticks: {{ color: textColor, font: {{ size: 10 }} }}, grid: {{ color: gridColor }} }},
+        y: {{ ticks: {{ color: textColor, font: {{ size: 10 }}, stepSize: 1 }}, grid: {{ color: gridColor }} }}
+      }}
+    }}
+  }});
+}})();
+</script>'''
+    return page(content, 'dashboard', 'Dashboard')
+
+@app.route('/admin-panel/login', methods=['GET','POST'])
+def admin_login():
+    error = ''
+    if request.method == 'POST':
+        if request.form.get('password') == ADMIN_PASS:
+            session['admin_logged_in'] = True
+            session['currency'] = 'USD'
+            return redirect(url_for('admin_dashboard'))
+        error = 'Incorrect password'
+    return render_template_string(f'''<!DOCTYPE html><html><head>
+<meta charset="UTF-8"><title>Admin Login</title>
+<style>{BASE_STYLE}
+.login-card form{{text-align:left;}}
+</style></head><body>
+<div class="login-wrap">
+<div class="login-card">
+  <div class="login-logo">ELITE CLOTH</div>
+  <div class="login-sub">ADMIN PANEL — PORT 5001</div>
+  {"<div class='flash error'>"+error+"</div>" if error else ""}
+  <form method="POST">
+    <div class="form-group">
+      <label class="form-label">Admin Password</label>
+      <input name="password" type="password" class="form-input" placeholder="Enter admin password" autofocus>
+    </div>
+    <button type="submit" class="btn btn-gold" style="width:100%;padding:12px;font-size:14px;margin-top:8px;">Login to Admin Panel</button>
+  </form>
+  <div style="margin-top:20px;text-align:center;font-size:12px;color:var(--gray);">
+    <a href="http://localhost:5000/store" style="color:var(--gold);">← Back to Live Store</a>
+  </div>
+</div></div></body></html>''')
+
+@app.route('/admin-panel/logout', methods=['POST'])
+def admin_logout():
+    session.clear()
+    return redirect(url_for('admin_login'))
+
+@app.route('/admin-panel/currency', methods=['POST'])
+def set_currency():
+    session['currency'] = request.form.get('currency', 'USD')
+    return redirect(request.referrer or url_for('admin_dashboard'))
+
+# ─────────────────────────────────────────
+# PRODUCTS
+# ─────────────────────────────────────────
+@app.route('/admin-panel/products')
+@admin_required
+def admin_products():
+    q = request.args.get('q','').strip()
+    cat = request.args.get('cat','')
+    conn = sqlite3.connect(STORE_DB)
+    c = conn.cursor()
+    if q:
+        c.execute('SELECT * FROM products WHERE name LIKE ? ORDER BY id DESC', (f'%{q}%',))
+    elif cat:
+        c.execute('SELECT * FROM products WHERE category=? ORDER BY id DESC', (cat,))
+    else:
+        c.execute('SELECT * FROM products ORDER BY id DESC')
+    rows = c.fetchall()
+    conn.close()
+
+    rows_html = ''.join(f'''<tr id="prow-{r[0]}">
+        <td style="padding:8px;"><input type="checkbox" class="prod-chk" value="{r[0]}" onchange="updateBulkBar()" style="width:16px;height:16px;accent-color:var(--gold);cursor:pointer;"></td>
+        <td style="font-family:'DM Mono',monospace;color:var(--gray);font-size:11px">#{r[0]}</td>
+        <td><strong>{r[1]}</strong><div style="font-size:11px;color:#888;margin-top:2px;max-width:180px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" title="{r[2]}">{r[2] or ''}</div></td>
+        <td><span class="badge badge-{r[4].lower()}">{r[4]}</span></td>
+        <td style="color:var(--gray);font-size:12px">{r[5]}</td>
+        <td>
+          <div class="editable">
+            <span id="disp-price-{r[0]}">{fmt(r[3])}</span>
+            <button class="edit-btn" id="edit-btn-price-{r[0]}" onclick="editInline('price',{r[0]},{r[3]})">✏️</button>
+            <input class="edit-input" id="inp-price-{r[0]}" type="number" step="0.01">
+            <button class="save-btn" id="save-btn-price-{r[0]}" onclick="saveProd('price',{r[0]})">Save</button>
+            <button class="cancel-btn" id="cancel-btn-price-{r[0]}" onclick="cancelInline('price',{r[0]})">✕</button>
+          </div>
+        </td>
+        <td>
+          <div class="editable">
+            <span id="disp-stock-{r[0]}" style="{'color:var(--red);font-weight:700' if (r[7] if len(r)>7 else 0)<=5 else ''}">{r[7] if len(r)>7 else 0}{'⚠️' if (r[7] if len(r)>7 else 0)<=5 else ''}</span>
+            <button class="edit-btn" id="edit-btn-stock-{r[0]}" onclick="editInline('stock',{r[0]},{r[7] if len(r)>7 else 0})">✏️</button>
+            <input class="edit-input" id="inp-stock-{r[0]}" type="number" min="0">
+            <button class="save-btn" id="save-btn-stock-{r[0]}" onclick="saveProd('stock',{r[0]})">Save</button>
+            <button class="cancel-btn" id="cancel-btn-stock-{r[0]}" onclick="cancelInline('stock',{r[0]})">✕</button>
+          </div>
+        </td>
+        <td>
+          <button class="btn btn-ghost" style="font-size:11px;padding:5px 10px;" onclick="openEditModal({r[0]},'{r[1].replace("'","\\'")}',{r[3]},{r[7] if len(r)>7 else 0},'{r[2] or ''}','{r[4]}','{r[5]}')">Edit</button>
+          <button class="btn btn-danger" style="font-size:11px;padding:5px 10px;margin-left:4px;" onclick="confirmDelete('Delete {r[1].replace(chr(39), chr(96))}?','/admin-panel/products/{r[0]}/delete')">Delete</button>
+        </td>
+    </tr>''' for r in rows)
+
+    content = f'''
+<div class="page-header">
+  <div class="page-title">Products <span>({len(rows)})</span></div>
+  <button class="btn btn-gold" onclick="openModal('addModal')">+ Add Product</button>
+</div>
+
+<div class="card" style="padding:16px 20px;margin-bottom:20px;display:flex;gap:12px;align-items:center;">
+  <form method="GET" style="display:flex;gap:10px;align-items:center;flex:1;">
+    <input name="q" value="{q}" placeholder="🔍 Search products..." class="search-input" style="flex:1;">
+    <select name="cat" class="form-input" style="width:140px;">
+      <option value="">All Categories</option>
+      {''.join(f'<option value="{c}" {"selected" if cat==c else ""}>{c}</option>' for c in ['Men','Women','Kids'])}
+    </select>
+    <button type="submit" class="btn btn-gold">Search</button>
+    <a href="/admin-panel/products" class="btn btn-ghost">Clear</a>
+  </form>
+</div>
+
+<div class="card">
+  <div id="bulkBar" style="display:none;background:rgba(232,184,75,0.1);border:1px solid var(--gold);border-radius:8px;padding:12px 16px;margin-bottom:12px;display:none;align-items:center;justify-content:space-between;">
+    <span style="font-size:13px;font-weight:600;color:var(--gold);"><span id="bulkCount">0</span> products selected</span>
+    <div style="display:flex;gap:8px;">
+      <button class="btn btn-ghost" onclick="selectAllProds()">Select All</button>
+      <button class="btn btn-danger" onclick="bulkDelete()">🗑️ Delete Selected</button>
+    </div>
+  </div>
+  <table><thead><tr><th style="width:36px;"><input type="checkbox" id="selectAllChk" onchange="toggleAllProds(this)" style="width:16px;height:16px;accent-color:var(--gold);cursor:pointer;"></th><th>ID</th><th>Name</th><th>Category</th><th>Type</th><th>Price</th><th>Stock</th><th>Actions</th></tr></thead>
+  <tbody>{rows_html}</tbody></table>
+</div>
+
+<!-- ADD MODAL -->
+<div class="modal-overlay" id="addModal">
+<div class="modal" style="max-width:540px;">
+  <h3 id="addModalTitle">Add New Product</h3>
+  <div id="variantWarning" style="display:none;background:rgba(232,184,75,0.1);border:1px solid rgba(232,184,75,0.3);border-radius:10px;padding:14px 16px;margin-bottom:16px;">
+    <div style="font-size:13px;font-weight:700;color:var(--gold);margin-bottom:8px;">⚠️ This product name already exists!</div>
+    <div style="font-size:12px;color:var(--gray);margin-bottom:10px;">Adding this will create a new style/variant under the same product card in the store.</div>
+    <div id="existingVariantsList" style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px;"></div>
+    <div style="display:flex;gap:8px;">
+      <button type="button" class="btn btn-gold" style="flex:1;font-size:12px;" onclick="proceedAsVariant()">➕ Add as New Style</button>
+      <button type="button" class="btn btn-ghost" style="font-size:12px;" onclick="clearNameAndReset()">✏️ Change Name</button>
+    </div>
+  </div>
+  <form method="POST" action="/admin-panel/products/add-multi" enctype="multipart/form-data" id="addProductForm">
+    <div class="form-row">
+      <div class="form-group">
+        <label class="form-label">Product Name</label>
+        <input name="name" id="addNameInput" class="form-input" required placeholder="e.g. Floral Tubes"
+               oninput="checkProductName(this.value)">
+      </div>
+      <div class="form-row" style="flex:1;gap:8px;">
+        <div class="form-group">
+          <label class="form-label">Category</label>
+          <select name="category" class="form-input"><option>Men</option><option>Women</option><option>Kids</option></select>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Type</label>
+          <input name="type" class="form-input" placeholder="e.g. T-Shirts">
+        </div>
+      </div>
+    </div>
+    <div class="form-group" style="margin-bottom:16px;">
+      <label class="form-label">How many styles to add at once?</label>
+      <div style="display:flex;gap:8px;margin-top:6px;">
+        <button type="button" class="btn btn-ghost" id="varCount1" onclick="setVariantCount(1)" style="flex:1;border:2px solid var(--gold);color:var(--gold);">1 Style</button>
+        <button type="button" class="btn btn-ghost" id="varCount2" onclick="setVariantCount(2)" style="flex:1;">2 Styles</button>
+        <button type="button" class="btn btn-ghost" id="varCount3" onclick="setVariantCount(3)" style="flex:1;">3 Styles</button>
+      </div>
+    </div>
+    <div id="variantRows">
+      <div class="variant-row" id="vrow1" style="background:rgba(232,184,75,0.05);border:1px solid rgba(232,184,75,0.2);border-radius:10px;padding:14px;margin-bottom:12px;">
+        <div style="font-size:11px;font-weight:700;color:var(--gold);text-transform:uppercase;letter-spacing:1px;margin-bottom:10px;">Style 1</div>
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label" id="priceLbl1">Price</label>
+            <input name="price_1" type="number" step="0.01" class="form-input" required placeholder="Enter price">
+          </div>
+          <div class="form-group">
+            <label class="form-label">Stock</label>
+            <input name="stock_1" type="number" value="10" class="form-input">
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Description / Style Details</label>
+          <input name="desc_1" class="form-input" placeholder="e.g. White with pink print">
+        </div>
+        <div class="form-group">
+          <label class="form-label">Image</label>
+          <label style="display:flex;align-items:center;gap:10px;padding:10px 14px;background:var(--bg);border:1px dashed var(--gold);border-radius:8px;cursor:pointer;font-size:12px;color:var(--gray);">
+            <span style="font-size:18px;">📷</span>
+            <span id="imgTxt1">Click to upload</span>
+            <input name="image_1" type="file" accept="image/*" style="display:none;" onchange="previewVariantImg(this,1)">
+          </label>
+          <img id="imgPrev1" src="" style="display:none;width:100%;height:80px;object-fit:cover;border-radius:6px;margin-top:6px;">
+        </div>
+      </div>
+      <div class="variant-row" id="vrow2" style="display:none;background:rgba(61,142,248,0.05);border:1px solid rgba(61,142,248,0.2);border-radius:10px;padding:14px;margin-bottom:12px;">
+        <div style="font-size:11px;font-weight:700;color:var(--blue);text-transform:uppercase;letter-spacing:1px;margin-bottom:10px;">Style 2</div>
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label" id="priceLbl2">Price</label>
+            <input name="price_2" type="number" step="0.01" class="form-input" placeholder="Enter price">
+          </div>
+          <div class="form-group">
+            <label class="form-label">Stock</label>
+            <input name="stock_2" type="number" value="10" class="form-input">
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Description / Style Details</label>
+          <input name="desc_2" class="form-input" placeholder="e.g. Black with gold print">
+        </div>
+        <div class="form-group">
+          <label class="form-label">Image</label>
+          <label style="display:flex;align-items:center;gap:10px;padding:10px 14px;background:var(--bg);border:1px dashed var(--blue);border-radius:8px;cursor:pointer;font-size:12px;color:var(--gray);">
+            <span style="font-size:18px;">📷</span>
+            <span id="imgTxt2">Click to upload</span>
+            <input name="image_2" type="file" accept="image/*" style="display:none;" onchange="previewVariantImg(this,2)">
+          </label>
+          <img id="imgPrev2" src="" style="display:none;width:100%;height:80px;object-fit:cover;border-radius:6px;margin-top:6px;">
+        </div>
+      </div>
+      <div class="variant-row" id="vrow3" style="display:none;background:rgba(168,85,247,0.05);border:1px solid rgba(168,85,247,0.2);border-radius:10px;padding:14px;margin-bottom:12px;">
+        <div style="font-size:11px;font-weight:700;color:var(--purple);text-transform:uppercase;letter-spacing:1px;margin-bottom:10px;">Style 3</div>
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label" id="priceLbl3">Price</label>
+            <input name="price_3" type="number" step="0.01" class="form-input" placeholder="Enter price">
+          </div>
+          <div class="form-group">
+            <label class="form-label">Stock</label>
+            <input name="stock_3" type="number" value="10" class="form-input">
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Description / Style Details</label>
+          <input name="desc_3" class="form-input" placeholder="e.g. Red floral pattern">
+        </div>
+        <div class="form-group">
+          <label class="form-label">Image</label>
+          <label style="display:flex;align-items:center;gap:10px;padding:10px 14px;background:var(--bg);border:1px dashed var(--purple);border-radius:8px;cursor:pointer;font-size:12px;color:var(--gray);">
+            <span style="font-size:18px;">📷</span>
+            <span id="imgTxt3">Click to upload</span>
+            <input name="image_3" type="file" accept="image/*" style="display:none;" onchange="previewVariantImg(this,3)">
+          </label>
+          <img id="imgPrev3" src="" style="display:none;width:100%;height:80px;object-fit:cover;border-radius:6px;margin-top:6px;">
+        </div>
+      </div>
+    </div>
+    <input type="hidden" name="variant_count" id="variantCountInput" value="1">
+    <div id="addFormActions" style="display:flex;gap:10px;margin-top:8px;">
+      <button type="submit" id="addSubmitBtn" class="btn btn-gold" style="flex:1;">Add Product</button>
+      <button type="button" class="btn btn-ghost" onclick="closeModal('addModal');resetAddModal();">Cancel</button>
+    </div>
+  </form>
+</div></div>
+
+<script>
+let _nameCheckTimer = null;
+function checkProductName(val) {{
+    clearTimeout(_nameCheckTimer);
+    if (!val.trim()) {{ hideVariantWarning(); return; }}
+    _nameCheckTimer = setTimeout(function() {{
+        fetch('/admin-panel/products/check-name?name=' + encodeURIComponent(val.trim()))
+        .then(function(r) {{ return r.json(); }}).then(function(d) {{
+            if (d.exists) {{ showVariantWarning(d.variants); }} else {{ hideVariantWarning(); }}
+        }});
+    }}, 400);
+}}
+function showVariantWarning(variants) {{
+    document.getElementById('variantWarning').style.display = 'block';
+    document.getElementById('addSubmitBtn').style.display = 'none';
+    var list = document.getElementById('existingVariantsList');
+    var html = '';
+    variants.forEach(function(v) {{
+        html += '<div style="background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:8px 12px;font-size:12px;">' +
+            '<div style="font-weight:700;color:var(--white)">' + v.name + '</div>' +
+            '<div style="color:var(--gray)">' + (v.description || 'No description') + '</div>' +
+            '<div style="color:var(--gold);font-size:11px;">Stock: ' + v.stock + '</div></div>';
+    }});
+    list.innerHTML = html;
+}}
+function hideVariantWarning() {{
+    document.getElementById('variantWarning').style.display = 'none';
+    document.getElementById('addSubmitBtn').style.display = 'block';
+}}
+function proceedAsVariant() {{
+    document.getElementById('variantWarning').style.display = 'none';
+    document.getElementById('addSubmitBtn').style.display = 'block';
+    document.getElementById('addSubmitBtn').textContent = '+ Add as New Style';
+    document.getElementById('addProductForm').submit();
+}}
+function clearNameAndReset() {{
+    document.getElementById('addNameInput').value = '';
+    hideVariantWarning();
+    document.getElementById('addNameInput').focus();
+}}
+function resetAddModal() {{
+    document.getElementById('addNameInput').value = '';
+    document.getElementById('addSubmitBtn').textContent = 'Add Product';
+    hideVariantWarning();
+}}
+</script>
+
+<!-- EDIT MODAL -->
+<div class="modal-overlay" id="editModal">
+<div class="modal">
+  <h3>Edit Product</h3>
+  <form method="POST" id="editForm" action="">
+    <div class="form-row">
+      <div class="form-group"><label class="form-label">Name</label><input name="name" id="edit-name" class="form-input" required></div>
+      <div class="form-group"><label class="form-label" id="editPriceLbl">Price</label><input name="price" id="edit-price" type="number" step="0.01" class="form-input" placeholder="Enter price"></div>
+    </div>
+    <div class="form-row">
+      <div class="form-group"><label class="form-label">Category</label>
+        <select name="category" id="edit-cat" class="form-input"><option>Men</option><option>Women</option><option>Kids</option></select></div>
+      <div class="form-group"><label class="form-label">Type</label><input name="type" id="edit-type" class="form-input"></div>
+    </div>
+    <div class="form-row">
+      <div class="form-group"><label class="form-label">Stock</label><input name="stock" id="edit-stock" type="number" class="form-input"></div>
+    </div>
+    <div class="form-group"><label class="form-label">Description</label><textarea name="description" id="edit-desc" class="form-input" rows="2"></textarea></div>
+    <div style="display:flex;gap:10px;margin-top:8px;">
+      <button type="submit" class="btn btn-gold" style="flex:1;">Save Changes</button>
+      <button type="button" class="btn btn-ghost" onclick="closeModal('editModal')">Cancel</button>
+    </div>
+  </form>
+</div></div>
+
+<script>
+function saveProd(field, id) {{
+    const val = document.getElementById('inp-'+field+'-'+id).value;
+    const body = field==='price' ? {{price:parseFloat(val)}} : {{stock:parseInt(val)}};
+    fetch('/admin-panel/products/'+id+'/edit',{{method:'POST',headers:{{'Content-Type':'application/json'}},body:JSON.stringify(body)}})
+    .then(r=>r.json()).then(d=>{{
+        if(d.success){{
+            const disp = document.getElementById('disp-'+field+'-'+id);
+            disp.textContent = d.display || val;
+            cancelInline(field,id);
+            showToast('✅ Updated!');
+        }}
+    }});
+}}
+function openEditModal(id, name, price, stock, desc, cat, type) {{
+    document.getElementById('editForm').action = '/admin-panel/products/'+id+'/update';
+    document.getElementById('edit-name').value = name;
+    document.getElementById('edit-price').value = price;
+    document.getElementById('edit-stock').value = stock;
+    document.getElementById('edit-desc').value = desc;
+    document.getElementById('edit-cat').value = cat;
+    document.getElementById('edit-type').value = type;
+    openModal('editModal');
+}}
+</script>'''
+    return page(content, 'products', 'Products')
+
+@app.route('/admin-panel/products/check-name')
+@admin_required
+def admin_check_product_name():
+    name = request.args.get('name','').strip()
+    if not name:
+        return jsonify({'exists': False, 'variants': []})
+    conn = sqlite3.connect(STORE_DB)
+    c = conn.cursor()
+    c.execute('SELECT id, name, description, price, category, type, stock FROM products WHERE LOWER(name)=LOWER(?)', (name,))
+    rows = c.fetchall()
+    conn.close()
+    variants = [{'id':r[0],'name':r[1],'description':r[2],'price':r[3],'category':r[4],'type':r[5],'stock':r[6]} for r in rows]
+    return jsonify({'exists': len(rows) > 0, 'count': len(rows), 'variants': variants})
+
+@app.route('/admin-panel/products/add', methods=['POST'])
+@admin_required
+def admin_add_product():
+    return redirect(url_for('admin_products'))
+
+@app.route('/admin-panel/products/add-multi', methods=['POST'])
+@admin_required
+def admin_add_product_multi():
+    import base64
+    RATES_MAP = {'USD':1,'NGN':1600,'GBP':0.79,'EUR':0.92,'GHS':15.5}
+    cur = session.get('currency', 'USD')
+    rate = RATES_MAP.get(cur, 1)
+    name     = request.form.get('name','').strip()
+    category = request.form.get('category','Men')
+    ptype    = request.form.get('type','General')
+    count    = int(request.form.get('variant_count', 1))
+    conn = sqlite3.connect(STORE_DB)
+    c = conn.cursor()
+    now = datetime.now().strftime('%Y-%m-%d')
+    for i in range(1, count + 1):
+        price_in = float(request.form.get(f'price_{i}', 0) or 0)
+        usd_price = price_in / rate
+        stock = int(request.form.get(f'stock_{i}', 10) or 10)
+        desc  = request.form.get(f'desc_{i}', '')
+        img_file = request.files.get(f'image_{i}')
+        image_data = ''
+        if img_file and img_file.filename:
+            image_data = base64.b64encode(img_file.read()).decode('utf-8')
+        if usd_price > 0:
+            c.execute('INSERT INTO products (name,description,price,category,type,image,stock,created_at) VALUES (?,?,?,?,?,?,?,?)',
+                (name, desc, usd_price, category, ptype, image_data, stock, now))
+    conn.commit(); conn.close()
+    return redirect(url_for('admin_products'))
+
+@app.route('/admin-panel/products/<int:pid>/edit', methods=['POST'])
+@admin_required
+def admin_edit_product_api(pid):
+    data = request.get_json()
+    conn = sqlite3.connect(STORE_DB)
+    c = conn.cursor()
+    if 'price' in data:
+        c.execute('UPDATE products SET price=? WHERE id=?', (float(data['price']), pid))
+        conn.commit(); conn.close()
+        return jsonify({'success':True, 'display': fmt(float(data['price']))})
+    if 'stock' in data:
+        val = int(data['stock'])
+        c.execute('UPDATE products SET stock=? WHERE id=?', (val, pid))
+        conn.commit(); conn.close()
+        return jsonify({'success':True, 'display': str(val)+(' ⚠️' if val<=5 else '')})
+    conn.close()
+    return jsonify({'success':False})
+
+@app.route('/admin-panel/products/<int:pid>/update', methods=['POST'])
+@admin_required
+def admin_update_product(pid):
+    conn = sqlite3.connect(STORE_DB)
+    c = conn.cursor()
+    RATES_MAP2 = {'USD':1,'NGN':1600,'GBP':0.79,'EUR':0.92,'GHS':15.5}
+    cur2 = session.get('currency', 'USD')
+    rate2 = RATES_MAP2.get(cur2, 1)
+    entered2 = float(request.form.get('price', 0))
+    usd_price2 = entered2 / rate2
+    c.execute('UPDATE products SET name=?,description=?,price=?,category=?,type=?,stock=? WHERE id=?',
+        (request.form['name'], request.form.get('description',''), usd_price2,
+         request.form.get('category','Men'), request.form.get('type','General'),
+         int(request.form.get('stock',0)), pid))
+    conn.commit(); conn.close()
+    return redirect(url_for('admin_products'))
+
+
+@app.route('/admin-panel/products/bulk-delete', methods=['POST'])
+@admin_required
+def admin_bulk_delete_products():
+    data = request.get_json()
+    ids = data.get('ids', [])
+    if not ids:
+        return jsonify({'success': False, 'message': 'No IDs provided'})
+    conn = sqlite3.connect(STORE_DB)
+    c = conn.cursor()
+    placeholders = ','.join('?' * len(ids))
+    c.execute(f'DELETE FROM products WHERE id IN ({placeholders})', ids)
+    conn.commit()
+    conn.close()
+    return jsonify({'success': True, 'deleted': len(ids)})
+
+@app.route('/admin-panel/products/<int:pid>/delete')
+@admin_required
+def admin_delete_product(pid):
+    conn = sqlite3.connect(STORE_DB)
+    c = conn.cursor()
+    c.execute('DELETE FROM products WHERE id=?', (pid,))
+    conn.commit(); conn.close()
+    return redirect(url_for('admin_products'))
+
+# ─────────────────────────────────────────
+# ORDERS
+# ─────────────────────────────────────────
+@app.route('/admin-panel/orders')
+@admin_required
+def admin_orders():
+    status_filter = request.args.get('status','')
+    q = request.args.get('q','')
+    conn = sqlite3.connect(STORE_DB)
+    c = conn.cursor()
+    try:
+        if status_filter:
+            c.execute('SELECT id,user_email,items,total,status,created_at,payment_method FROM orders WHERE status=? ORDER BY id DESC', (status_filter,))
+        elif q:
+            c.execute('SELECT id,user_email,items,total,status,created_at,payment_method FROM orders WHERE user_email LIKE ? ORDER BY id DESC', (f'%{q}%',))
+        else:
+            c.execute('SELECT id,user_email,items,total,status,created_at,payment_method FROM orders ORDER BY id DESC')
+    except:
+        if status_filter:
+            c.execute('SELECT id,user_email,items,total,status,created_at FROM orders WHERE status=? ORDER BY id DESC', (status_filter,))
+        elif q:
+            c.execute('SELECT id,user_email,items,total,status,created_at FROM orders WHERE user_email LIKE ? ORDER BY id DESC', (f'%{q}%',))
+        else:
+            c.execute('SELECT id,user_email,items,total,status,created_at FROM orders ORDER BY id DESC')
+    rows = c.fetchall()
+    conn.close()
+
+    STATUS_OPTIONS = ['confirmed','processing','shipped','delivered','cancelled']
+
+    def parse_items(items_json):
+        try:
+            items = json.loads(items_json)
+            if isinstance(items, str): items = json.loads(items)
+            parts = []
+            for i in items:
+                label = i.get('name','?')
+                if i.get('size'): label += f" [{i['size']}]"
+                if i.get('desc'): label += f" ({i['desc']})"
+                label += f" x{i.get('qty',1)}"
+                parts.append(label)
+            return ', '.join(parts)
+        except: return items_json[:60]
+
+    # Build per-user order number (order #1, #2, #3 for each user)
+    user_order_counts = {}
+    user_order_nums = {}
+    for r in sorted(rows, key=lambda x: x[0]):
+        email = r[1]
+        user_order_counts[email] = user_order_counts.get(email, 0) + 1
+        user_order_nums[r[0]] = user_order_counts[email]
+
+    rows_html = ''.join(f'''<tr>
+        <td><a href="/admin-panel/orders/{r[0]}" style="color:var(--gold);font-family:'DM Mono',monospace;font-size:12px">#{r[0]}</a></td>
+        <td style="font-size:12px;color:var(--gray)">{r[1]}<div style="font-size:10px;color:var(--gold);margin-top:2px;">Order #{user_order_nums[r[0]]} for this customer</div></td>
+        <td style="font-size:11px;color:var(--gray);max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{parse_items(r[2])}</td>
+        <td style="font-weight:700;color:var(--gold)">{fmt(r[3])}</td>
+        <td>
+          <form method="POST" action="/admin-panel/orders/{r[0]}/status" style="display:flex;gap:6px;align-items:center;">
+            <select name="status" class="form-input" style="width:130px;padding:5px 8px;font-size:12px;">
+              {''.join(f'<option value="{s}" {"selected" if r[4]==s else ""}>{s}</option>' for s in STATUS_OPTIONS)}
+            </select>
+            <button type="submit" class="btn btn-green" style="padding:5px 10px;font-size:11px;">Update</button>
+          </form>
+        </td>
+        <td style="font-size:11px;color:var(--gray)">{r[5] if len(r)>5 else ''}</td>
+        <td style="font-size:11px;color:var(--gray)">{(lambda p: 
+    '🏦 Bank Transfer'    if p in ('Bank Transfer','bank','bank transfer') else
+    '🅿️ PayPal'           if p in ('PayPal','paypal') else
+    '📱 USSD'             if p in ('USSD','ussd') else
+    '₿ Crypto'            if p in ('Crypto','crypto') else
+    '💵 Cash on Delivery' if p in ('Cash on Delivery','cash','cash on delivery') else
+    '💳 ' + (p or 'Card')
+)((r[6] if len(r)>6 else '') or 'Card')}</td>
+    </tr>''' for r in rows)
+
+    stat_counts = {}
+    for s in STATUS_OPTIONS:
+        conn2 = sqlite3.connect(STORE_DB)
+        c2 = conn2.cursor()
+        c2.execute('SELECT COUNT(*) FROM orders WHERE status=?', (s,))
+        stat_counts[s] = c2.fetchone()[0]
+        conn2.close()
+
+    filter_tabs = ''
+
+    content = f'''
+<div class="page-header">
+  <div class="page-title">Orders <span>({len(rows)})</span></div>
+  <a href="/admin-panel/orders/export" class="btn btn-gold" style="display:flex;align-items:center;gap:6px;">📥 Export to CSV</a>
+</div>
+<div class="tabs">
+  <a href="/admin-panel/orders" class="tab {"active" if not status_filter else ""}">All ({sum(stat_counts.values())})</a>
+  {filter_tabs}
+</div>
+<div class="card" style="padding:16px 20px;margin-bottom:20px;">
+  <form method="GET" style="display:flex;gap:10px;">
+    <input name="q" value="{q}" placeholder="🔍 Search by email..." class="search-input">
+    <button type="submit" class="btn btn-gold">Search</button>
+    <a href="/admin-panel/orders" class="btn btn-ghost">Clear</a>
+  </form>
+</div>
+<div class="card">
+  <table><thead><tr><th>#</th><th>Customer</th><th>Items</th><th>Total</th><th>Status</th><th>Date</th><th>Payment</th></tr></thead>
+  <tbody>{rows_html}</tbody></table>
+</div>'''
+    return page(content, 'orders', 'Orders')
+
+
+# ─────────────────────────────────────────
+# EXPORT ORDERS TO EXCEL
+# ─────────────────────────────────────────
+@app.route('/admin-panel/orders/export')
+@admin_required
+def export_orders_excel():
+    conn = sqlite3.connect(STORE_DB)
+    c = conn.cursor()
+    try:
+        c.execute('SELECT id,user_email,items,total,status,created_at,payment_method FROM orders ORDER BY id DESC')
+    except:
+        c.execute('SELECT id,user_email,items,total,status,created_at FROM orders ORDER BY id DESC')
+    rows = c.fetchall()
+    conn.close()
+
+    output = io.StringIO()
+    writer = csv.writer(output)
+    writer.writerow(['Order #', 'Customer Email', 'Items', 'Total (USD)', 'Status', 'Date', 'Payment'])
+    for r in rows:
+        try:
+            items_list = json.loads(r[2])
+            if isinstance(items_list, str): items_list = json.loads(items_list)
+            items_str = ', '.join(
+                i.get('name','?') +
+                (f" [Size:{i['size']}]" if i.get('size') else '') +
+                (f" ({i['desc']})" if i.get('desc') else '') +
+                f" x{i.get('qty',1)}"
+                for i in items_list
+            )
+        except:
+            items_str = str(r[2])[:100]
+        pm = (r[6] if len(r) > 6 else '') or 'Card'
+        writer.writerow([r[0], r[1], items_str, round(r[3], 2), r[4], r[5], pm])
+
+    response = make_response(output.getvalue())
+    response.headers['Content-Type'] = 'text/csv'
+    response.headers['Content-Disposition'] = f'attachment; filename=elite_orders_{datetime.now().strftime("%Y%m%d")}.csv'
+    return response
+
+
+@app.route('/admin-panel/orders/<int:oid>')
+@admin_required
+def admin_order_detail(oid):
+    conn = sqlite3.connect(STORE_DB)
+    c = conn.cursor()
+    try:
+        c.execute('SELECT id,user_email,items,total,status,created_at,payment_method FROM orders WHERE id=?', (oid,))
+    except:
+        c.execute('SELECT id,user_email,items,total,status,created_at FROM orders WHERE id=?', (oid,))
+    r = c.fetchone()
+    conn.close()
+    if not r: return redirect(url_for('admin_orders'))
+    try:
+        items = json.loads(r[2])
+        if isinstance(items, str): items = json.loads(items)
+    except: items = []
+    # Calculate which order number this is for this customer
+    conn2 = sqlite3.connect(STORE_DB)
+    c2 = conn2.cursor()
+    c2.execute('SELECT COUNT(*) FROM orders WHERE user_email=? AND id<=?', (r[1], r[0]))
+    user_order_num = c2.fetchone()[0]
+    conn2.close()
+    def item_row(i):
+        size = i.get('size','')
+        desc = i.get('desc','')
+        meta = ' · '.join(filter(None, [f'Size: {size}' if size else '', desc]))
+        meta_html = f'<div style="font-size:11px;color:var(--gray);margin-top:3px;">{meta}</div>' if meta else ''
+        return f'<tr><td><strong>{i.get("name","?")}</strong>{meta_html}</td><td>{i.get("qty",1)}</td><td>{fmt(i.get("price",0))}</td><td>{fmt(i.get("price",0)*i.get("qty",1))}</td></tr>'
+    items_html = ''.join(item_row(i) for i in items)
+    STATUS_OPTIONS = ['confirmed','processing','shipped','delivered','cancelled']
+    content = f'''
+<div class="page-header">
+  <div class="page-title">Order <span>#{r[0]}</span></div>
+  <a href="/admin-panel/orders" class="btn btn-ghost">← Back to Orders</a>
+</div>
+<div style="display:grid;grid-template-columns:1fr 1fr;gap:20px;">
+<div class="card" style="padding:24px;">
+  <div class="card-title" style="margin-bottom:16px;">Order Info</div>
+  <table>
+    <tr><td style="color:var(--gray);font-size:12px;padding:8px 0">Customer</td><td style="font-size:13px">{r[1]}<br><span style="font-size:11px;color:var(--gold);">Their Order #{user_order_num}</span></td></tr>
+    <tr><td style="color:var(--gray);font-size:12px;padding:8px 0">Total</td><td style="font-weight:700;color:var(--gold)">{fmt(r[3])}</td></tr>
+    <tr><td style="color:var(--gray);font-size:12px;padding:8px 0">Status</td><td><span class="badge badge-{r[4]}">{r[4]}</span></td></tr>
+    <tr><td style="color:var(--gray);font-size:12px;padding:8px 0">Date</td><td style="font-size:12px">{r[5] if len(r)>5 else 'N/A'}</td></tr>
+    <tr><td style="color:var(--gray);font-size:12px;padding:8px 0">Payment</td><td style="font-size:12px;font-weight:600">{(lambda p: 
+    '🏦 Bank Transfer'    if p in ('Bank Transfer','bank','bank transfer') else
+    '🅿️ PayPal'           if p in ('PayPal','paypal') else
+    '📱 USSD'             if p in ('USSD','ussd') else
+    '₿ Crypto'            if p in ('Crypto','crypto') else
+    '💵 Cash on Delivery' if p in ('Cash on Delivery','cash','cash on delivery') else
+    '💳 ' + (p or 'Card')
+)((r[6] if len(r)>6 else '') or 'Card')}</td></tr>
+  </table>
+</div>
+<div class="card" style="padding:24px;">
+  <div class="card-title" style="margin-bottom:16px;">Update Status</div>
+  <form method="POST" action="/admin-panel/orders/{r[0]}/status">
+    <select name="status" class="form-input" style="margin-bottom:12px;">
+      {''.join(f'<option value="{s}" {"selected" if r[4]==s else ""}>{s}</option>' for s in STATUS_OPTIONS)}
+    </select>
+    <button type="submit" class="btn btn-gold" style="width:100%;">Update Status</button>
+  </form>
+</div>
+</div>
+<div class="card" style="margin-top:0;">
+  <div class="card-header"><div class="card-title">Items Ordered</div></div>
+  <table><thead><tr><th>Product</th><th>Qty</th><th>Unit Price</th><th>Subtotal</th></tr></thead>
+  <tbody>{items_html}</tbody></table>
+</div>'''
+    return page(content, 'orders', f'Order #{oid}')
+
+@app.route('/admin-panel/orders/<int:oid>/status', methods=['POST'])
+@admin_required
+def admin_update_order_status(oid):
+    status = request.form.get('status')
+    conn = sqlite3.connect(STORE_DB)
+    c = conn.cursor()
+    c.execute('UPDATE orders SET status=? WHERE id=?', (status, oid))
+    conn.commit(); conn.close()
+    return redirect(request.referrer or url_for('admin_orders'))
+
+# ─────────────────────────────────────────
+# USERS
+# ─────────────────────────────────────────
+@app.route('/admin-panel/users')
+@admin_required
+def admin_users():
+    q = request.args.get('q','')
+    conn_u = sqlite3.connect(USERS_DB)
+    cu = conn_u.cursor()
+    if q:
+        cu.execute('SELECT id,name,email,verified,registered_at FROM users WHERE name LIKE ? OR email LIKE ? ORDER BY id DESC', (f'%{q}%',f'%{q}%'))
+    else:
+        cu.execute('SELECT id,name,email,verified,registered_at FROM users ORDER BY id DESC')
+    users = cu.fetchall()
+    conn_u.close()
+
+    def user_stats(email):
+        conn_s = sqlite3.connect(STORE_DB)
+        cs = conn_s.cursor()
+        cs.execute('SELECT COUNT(*),COALESCE(SUM(total),0) FROM orders WHERE user_email=?', (email,))
+        r = cs.fetchone(); conn_s.close()
+        return r[0], r[1]
+
+    rows_html = ''.join(f'''<tr>
+        <td style="font-family:'DM Mono',monospace;color:var(--gray);font-size:11px">#{u[0]}</td>
+        <td><strong>{u[1]}</strong></td>
+        <td style="color:var(--gray);font-size:12px">{u[2]}</td>
+        <td><span class="badge badge-{'verified' if u[3] else 'unverified'}">{'✓ Verified' if u[3] else '✗ Unverified'}</span></td>
+        <td style="font-size:12px">{user_stats(u[2])[0]} orders</td>
+        <td style="font-weight:600;color:var(--gold)">{fmt(user_stats(u[2])[1])}</td>
+        <td style="font-size:11px;color:var(--gray)">{u[4] or 'N/A'}</td>
+        <td>
+          {'<button class="btn btn-green" style="font-size:11px;padding:5px 10px;margin-right:4px;" onclick="verifyUser(\''+u[2]+'\')">Verify</button>' if not u[3] else ''}
+          <button class="btn btn-danger" style="font-size:11px;padding:5px 10px;" onclick="confirmDelete('Delete user {u[1]}? This cannot be undone.','/admin-panel/users/{u[2]}/delete')">Delete</button>
+        </td>
+    </tr>''' for u in users)
+
+    content = f'''
+<div class="page-header">
+  <div class="page-title">Users <span>({len(users)})</span></div>
+</div>
+<div class="card" style="padding:16px 20px;margin-bottom:20px;">
+  <form method="GET" style="display:flex;gap:10px;">
+    <input name="q" value="{q}" placeholder="🔍 Search by name or email..." class="search-input" style="flex:1;">
+    <button type="submit" class="btn btn-gold">Search</button>
+    <a href="/admin-panel/users" class="btn btn-ghost">Clear</a>
+  </form>
+</div>
+<div class="card">
+  <table><thead><tr><th>ID</th><th>Name</th><th>Email</th><th>Status</th><th>Orders</th><th>Spent</th><th>Registered</th><th>Actions</th></tr></thead>
+  <tbody>{rows_html}</tbody></table>
+</div>
+<script>
+function verifyUser(email) {{
+    if(!confirm('Manually verify this user?')) return;
+    fetch('/admin-panel/users/verify', {{method:'POST',headers:{{'Content-Type':'application/json'}},body:JSON.stringify({{email:email}})}})
+    .then(r=>r.json()).then(d=>{{ if(d.success) {{ showToast('✅ User verified!'); setTimeout(()=>location.reload(),1000); }} }});
+}}
+</script>'''
+    return page(content, 'users', 'Users')
+
+@app.route('/admin-panel/users/<email>/delete')
+@admin_required
+def admin_delete_user(email):
+    conn = sqlite3.connect(USERS_DB)
+    c = conn.cursor()
+    c.execute('DELETE FROM users WHERE email=?', (email,))
+    conn.commit(); conn.close()
+    conn2 = sqlite3.connect(STORE_DB)
+    c2 = conn2.cursor()
+    c2.execute('DELETE FROM orders WHERE user_email=?', (email,))
+    try: c2.execute('DELETE FROM wishlist WHERE user_email=?', (email,))
+    except: pass
+    try: c2.execute('DELETE FROM reviews WHERE user_email=?', (email,))
+    except: pass
+    conn2.commit(); conn2.close()
+    return redirect(url_for('admin_users'))
+
+@app.route('/admin-panel/users/verify', methods=['POST'])
+@admin_required
+def admin_verify_user():
+    email = request.get_json().get('email')
+    conn = sqlite3.connect(USERS_DB)
+    c = conn.cursor()
+    c.execute('UPDATE users SET verified=1,verification_code=NULL WHERE email=?', (email,))
+    conn.commit(); conn.close()
+    return jsonify({'success': True})
+
+# ─────────────────────────────────────────
+# REVIEWS
+# ─────────────────────────────────────────
+@app.route('/admin-panel/reviews')
+@admin_required
+def admin_reviews():
+    conn = sqlite3.connect(STORE_DB)
+    c = conn.cursor()
+    c.execute('''SELECT r.id, p.name, r.user_email, r.rating, r.comment, r.created_at
+                 FROM reviews r LEFT JOIN products p ON r.product_id=p.id
+                 ORDER BY r.id DESC''')
+    reviews = c.fetchall()
+    conn.close()
+
+    stars = lambda n: '★'*n + '☆'*(5-n)
+    rows_html = ''.join(f'''<tr id="prow-{r[0]}">
+        <td style="padding:8px;"><input type="checkbox" class="prod-chk" value="{r[0]}" onchange="updateBulkBar()" style="width:16px;height:16px;accent-color:var(--gold);cursor:pointer;"></td>
+        <td style="font-family:'DM Mono',monospace;color:var(--gray);font-size:11px">#{r[0]}</td>
+        <td style="font-size:13px;font-weight:500">{r[1] or 'Unknown'}</td>
+        <td style="font-size:12px;color:var(--gray)">{r[2]}</td>
+        <td style="color:#f59e0b;letter-spacing:1px">{stars(r[3])}</td>
+        <td style="font-size:12px;max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{r[4] or '—'}</td>
+        <td style="font-size:11px;color:var(--gray)">{r[5]}</td>
+        <td><button class="btn btn-danger" style="font-size:11px;padding:5px 10px;" onclick="confirmDelete('Delete this review?','/admin-panel/reviews/{r[0]}/delete')">Delete</button></td>
+    </tr>''' for r in reviews)
+
+    content = f'''
+<div class="page-header">
+  <div class="page-title">Reviews <span>({len(reviews)})</span></div>
+</div>
+<div class="card">
+  <table><thead><tr><th>ID</th><th>Product</th><th>User</th><th>Rating</th><th>Comment</th><th>Date</th><th>Action</th></tr></thead>
+  <tbody>{rows_html if rows_html else '<tr><td colspan="7" style="text-align:center;color:var(--gray);padding:40px">No reviews yet</td></tr>'}</tbody></table>
+</div>'''
+    return page(content, 'reviews', 'Reviews')
+
+@app.route('/admin-panel/reviews/<int:rid>/delete')
+@admin_required
+def admin_delete_review(rid):
+    conn = sqlite3.connect(STORE_DB)
+    c = conn.cursor()
+    c.execute('DELETE FROM reviews WHERE id=?', (rid,))
+    conn.commit(); conn.close()
+    return redirect(url_for('admin_reviews'))
+
+# ─────────────────────────────────────────
+# RUN
+# ─────────────────────────────────────────
+if __name__ == '__main__':
+    print("\n" + "="*55)
+    print("  🛡️  Elite Cloth Store — Admin Panel")
+    print("="*55)
+    print(f"\n  🔗 Admin Panel:  http://localhost:5001/admin-panel")
+    print(f"  🔗 Live Store:   http://localhost:5000/store")
+    print(f"\n  Password: Admin@1234")
+    print("\n  Press CTRL+C to stop")
+    print("="*55 + "\n")
+    app.run(debug=True, host='0.0.0.0', port=5001)

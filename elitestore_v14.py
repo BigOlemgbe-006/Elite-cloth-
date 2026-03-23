@@ -94,6 +94,15 @@ def init_users_db():
     conn = sqlite3.connect(USERS_DB)
     c = conn.cursor()
     c.execute('''CREATE TABLE IF NOT EXISTS users (
+        id SERIAL PRIMARY KEY,
+        name TEXT NOT NULL,
+        email TEXT UNIQUE NOT NULL,
+        password TEXT NOT NULL,
+        verified INTEGER DEFAULT 0,
+        verification_code TEXT,
+        profile_picture TEXT,
+        registered_at TEXT DEFAULT CURRENT_TIMESTAMP
+    )''' if DATABASE_URL else '''CREATE TABLE IF NOT EXISTS users (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         name TEXT NOT NULL,
         email TEXT UNIQUE NOT NULL,
@@ -113,6 +122,18 @@ def init_store_db():
     c = conn.cursor()
     c.execute('''
         CREATE TABLE IF NOT EXISTS products (
+            id SERIAL PRIMARY KEY,
+            name TEXT NOT NULL,
+            description TEXT,
+            price REAL NOT NULL,
+            category TEXT NOT NULL,
+            type TEXT NOT NULL DEFAULT 'General',
+            image TEXT,
+            stock INTEGER DEFAULT 0,
+            created_at TEXT NOT NULL
+        )
+    ''' if DATABASE_URL else '''
+        CREATE TABLE IF NOT EXISTS products (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             name TEXT NOT NULL,
             description TEXT,
@@ -124,12 +145,17 @@ def init_store_db():
             created_at TEXT NOT NULL
         )
     ''')
-    # Add type column if it doesn't exist (for existing databases)
-    try:
-        c.execute('ALTER TABLE products ADD COLUMN type TEXT NOT NULL DEFAULT "General"')
-    except:
-        pass
+    conn.commit()
     c.execute('''
+        CREATE TABLE IF NOT EXISTS orders (
+            id SERIAL PRIMARY KEY,
+            user_email TEXT NOT NULL,
+            items TEXT NOT NULL,
+            total REAL NOT NULL,
+            status TEXT DEFAULT 'pending',
+            created_at TEXT NOT NULL
+        )
+    ''' if DATABASE_URL else '''
         CREATE TABLE IF NOT EXISTS orders (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             user_email TEXT NOT NULL,
@@ -140,6 +166,13 @@ def init_store_db():
         )
     ''')
     c.execute("""CREATE TABLE IF NOT EXISTS reviews (
+        id SERIAL PRIMARY KEY,
+        product_id INTEGER NOT NULL,
+        user_email TEXT NOT NULL,
+        rating INTEGER NOT NULL,
+        comment TEXT,
+        created_at TEXT DEFAULT CURRENT_TIMESTAMP
+    )""" if DATABASE_URL else """CREATE TABLE IF NOT EXISTS reviews (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         product_id INTEGER NOT NULL,
         user_email TEXT NOT NULL,
@@ -148,6 +181,12 @@ def init_store_db():
         created_at TEXT DEFAULT CURRENT_TIMESTAMP
     )""")
     c.execute("""CREATE TABLE IF NOT EXISTS wishlist (
+        id SERIAL PRIMARY KEY,
+        user_email TEXT NOT NULL,
+        product_id INTEGER NOT NULL,
+        added_at TEXT DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE(user_email, product_id)
+    )""" if DATABASE_URL else """CREATE TABLE IF NOT EXISTS wishlist (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         user_email TEXT NOT NULL,
         product_id INTEGER NOT NULL,

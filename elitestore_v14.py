@@ -15,39 +15,78 @@ if DATABASE_URL:
     import psycopg2
     import psycopg2.extras
 
+    def _fix_sql(sql):
+        sql = sql.replace('?', '%s')
+        sql = sql.replace('INTEGER PRIMARY KEY AUTOINCREMENT', 'SERIAL PRIMARY KEY')
+        sql = sql.replace(' AUTOINCREMENT', '')
+        sql = sql.replace('INSERT OR REPLACE INTO', 'INSERT INTO')
+        sql = sql.replace('INSERT OR IGNORE INTO', 'INSERT INTO')
+        # Fix double-quoted strings to single-quoted (SQLite allows "string", PG does not)
+        import re
+        sql = re.sub(r' DEFAULT "([^"]*)"', r" DEFAULT ''", sql)
+        return sql
+
     class _PGConn:
         def __init__(self):
             self._conn = psycopg2.connect(DATABASE_URL, sslmode='require')
             self._conn.autocommit = False
         def cursor(self):
-            return _PGCursor(self._conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor))
+            return _PGCursor(self._conn, self._conn.cursor())
         def commit(self):
             self._conn.commit()
         def close(self):
             self._conn.close()
+        def rollback(self):
+            self._conn.rollback()
 
     class _PGCursor:
-        def __init__(self, cur):
+        def __init__(self, conn, cur):
+            self._conn = conn
             self._cur = cur
-            self.lastrowid = None
         def execute(self, sql, params=None):
-            sql = sql.replace('?', '%s')
-            sql = sql.replace('INTEGER PRIMARY KEY AUTOINCREMENT', 'SERIAL PRIMARY KEY')
-            sql = sql.replace(' AUTOINCREMENT', '')
-            if params:
-                self._cur.execute(sql, params)
-            else:
-                self._cur.execute(sql)
+            sql = _fix_sql(sql)
+            # Handle ALTER TABLE - ignore if column exists
+            if 'ALTER TABLE' in sql and 'ADD COLUMN' in sql:
+                try:
+                    if params: self._cur.execute(sql, params)
+                    else: self._cur.execute(sql)
+                    self._conn.commit()
+                except Exception:
+                    self._conn.rollback()
+                return
+            # Handle INSERT INTO meta with ON CONFLICT
+            if "INSERT INTO meta" in sql and "catalog_version" in sql:
+                sql = sql.replace(
+                    "INSERT INTO meta (key,value) VALUES (%s, %s)",
+                    "INSERT INTO meta (key,value) VALUES (%s, %s) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value"
+                )
+                if "ON CONFLICT" not in sql:
+                    sql += " ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value"
+            try:
+                if params: self._cur.execute(sql, params)
+                else: self._cur.execute(sql)
+            except Exception as e:
+                self._conn.rollback()
+                raise e
         def executemany(self, sql, seq):
-            sql = sql.replace('?', '%s')
+            sql = _fix_sql(sql)
             self._cur.executemany(sql, seq)
         def fetchone(self):
             r = self._cur.fetchone()
             if r is None: return None
-            return tuple(r.values()) if isinstance(r, dict) else r
+            if isinstance(r, (list, tuple)): return tuple(r)
+            return tuple(r.values()) if hasattr(r, 'values') else tuple(r)
         def fetchall(self):
             rows = self._cur.fetchall()
-            return [tuple(r.values()) if isinstance(r, dict) else r for r in rows]
+            result = []
+            for r in rows:
+                if isinstance(r, (list, tuple)):
+                    result.append(tuple(r))
+                elif hasattr(r, 'values'):
+                    result.append(tuple(r.values()))
+                else:
+                    result.append(tuple(r))
+            return result
         def __iter__(self):
             return iter(self.fetchall())
 
@@ -2541,7 +2580,7 @@ def toggle_wishlist(pid):
     conn = sqlite3.connect(STORE_DB)
     c = conn.cursor()
     try:
-        c.execute('CREATE TABLE IF NOT EXISTS wishlist (id INTEGER PRIMARY KEY AUTOINCREMENT, user_email TEXT, product_id INTEGER, added_at TEXT, UNIQUE(user_email, product_id))')
+        c.execute('CREATE TABLE IF NOT EXISTS wishlist (id SERIAL PRIMARY KEY, user_email TEXT, product_id INTEGER, added_at TEXT, UNIQUE(user_email, product_id))' if DATABASE_URL else 'CREATE TABLE IF NOT EXISTS wishlist (id INTEGER PRIMARY KEY AUTOINCREMENT, user_email TEXT, product_id INTEGER, added_at TEXT, UNIQUE(user_email, product_id))')
         c.execute('INSERT INTO wishlist (user_email, product_id, added_at) VALUES (?,?,?)',
                   (session['user'], pid, datetime.now().strftime('%Y-%m-%d %H:%M')))
         conn.commit()
@@ -2610,7 +2649,7 @@ def store_add_review(pid):
     conn = sqlite3.connect(STORE_DB)
     c = conn.cursor()
     try:
-        c.execute('CREATE TABLE IF NOT EXISTS reviews (id INTEGER PRIMARY KEY AUTOINCREMENT, product_id INTEGER, user_email TEXT, rating INTEGER, comment TEXT, created_at TEXT)')
+        c.execute('CREATE TABLE IF NOT EXISTS reviews (id SERIAL PRIMARY KEY, product_id INTEGER, user_email TEXT, rating INTEGER, comment TEXT, created_at TEXT)' if DATABASE_URL else 'CREATE TABLE IF NOT EXISTS reviews (id INTEGER PRIMARY KEY AUTOINCREMENT, product_id INTEGER, user_email TEXT, rating INTEGER, comment TEXT, created_at TEXT)')
         # One review per user per product
         c.execute('SELECT id FROM reviews WHERE user_email=? AND product_id=?', (session['user'], pid))
         if c.fetchone():
@@ -3630,7 +3669,10 @@ def store_checkout():
     conn = sqlite3.connect(STORE_DB)
     c = conn.cursor()
     try:
-        c.execute('ALTER TABLE orders ADD COLUMN payment_method TEXT DEFAULT ""')
+        if DATABASE_URL:
+            c.execute('ALTER TABLE orders ADD COLUMN IF NOT EXISTS payment_method TEXT DEFAULT \'\'')
+        else:
+            c.execute('ALTER TABLE orders ADD COLUMN payment_method TEXT DEFAULT ""')
         conn.commit()
     except: pass
     c.execute('INSERT INTO orders (user_email, items, total, status, payment_method, created_at) VALUES (?,?,?,?,?,?)',

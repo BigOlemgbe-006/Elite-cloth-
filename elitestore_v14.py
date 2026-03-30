@@ -486,7 +486,10 @@ def migrate_reseed_products():
     now = _dt.now().strftime('%Y-%m-%d')
     c.executemany('INSERT INTO products (name, description, price, category, type, image, stock, created_at) VALUES (?,?,?,?,?,?,?,?)',
                   [(s[0],s[1],s[2],s[3],s[4],s[5],s[6],now) for s in NEW_CATALOG])
-    c.execute("INSERT OR REPLACE INTO meta (key,value) VALUES ('catalog_version',?)", (CATALOG_VERSION,))
+    if DATABASE_URL:
+        c.execute("INSERT INTO meta (key,value) VALUES ('catalog_version',%s) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value", (CATALOG_VERSION,))
+    else:
+        c.execute("INSERT OR REPLACE INTO meta (key,value) VALUES ('catalog_version',?)", (CATALOG_VERSION,))
     conn.commit()
     conn.close()
 

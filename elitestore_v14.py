@@ -532,7 +532,10 @@ def migrate_reseed_products():
     conn.commit()
     conn.close()
 
-migrate_reseed_products()
+try:
+    migrate_reseed_products()
+except Exception as e:
+    print(f"Skipped migrate_reseed_products(): {e}")
 
 def cleanup_wishlist_duplicates():
     """Remove duplicate wishlist entries keeping only the latest per user+product."""
@@ -547,7 +550,10 @@ def cleanup_wishlist_duplicates():
         pass
     conn.close()
 
-cleanup_wishlist_duplicates()
+try:
+    cleanup_wishlist_duplicates()
+except Exception as e:
+    print(f"Skipped cleanup_wishlist_duplicates(): {e}")
 
 def patch_floral_tubes_image():
     """Set correct Unsplash image for Floral Tubes products."""
@@ -558,7 +564,10 @@ def patch_floral_tubes_image():
     conn.commit()
     conn.close()
 
-patch_floral_tubes_image()
+try:
+    patch_floral_tubes_image()
+except Exception as e:
+    print(f"Skipped patch_floral_tubes_image(): {e}")
 
 def patch_wrong_images():
     """Directly fix known wrong product images in the DB."""
@@ -580,7 +589,10 @@ def patch_wrong_images():
     conn.commit()
     conn.close()
 
-patch_wrong_images()
+try:
+    patch_wrong_images()
+except Exception as e:
+    print(f"Skipped patch_wrong_images(): {e}")
 
 def get_user(email):
     conn = sqlite3.connect(USERS_DB)

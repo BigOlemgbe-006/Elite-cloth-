@@ -1,25 +1,100 @@
 """
 Elite Cloth Store — Standalone Admin Panel
-Runs on http://localhost:5001
-Connects to the same users.db and store.db as the main store.
-All changes sync live with the live store.
+Connects to the same PostgreSQL database as the main store.
 """
 
 from flask import Flask, render_template_string, request, redirect, url_for, session, jsonify, flash, make_response
 import csv, io
-import sqlite3
 import os
 import json
 import hashlib
 from datetime import datetime
 
+DATABASE_URL = os.environ.get('DATABASE_URL')
+
+if DATABASE_URL:
+    import psycopg2
+    import psycopg2.extras
+
+    def _fix_sql(sql):
+        import re
+        sql = sql.replace('?', '%s')
+        sql = sql.replace('INTEGER PRIMARY KEY AUTOINCREMENT', 'SERIAL PRIMARY KEY')
+        sql = sql.replace(' AUTOINCREMENT', '')
+        sql = sql.replace('INSERT OR REPLACE INTO', 'INSERT INTO')
+        sql = sql.replace('INSERT OR IGNORE INTO', 'INSERT INTO')
+        sql = re.sub(r' DEFAULT "([^"]*)"', r" DEFAULT '\1'", sql)
+        return sql
+
+    class _PGConn:
+        def __init__(self):
+            self._conn = psycopg2.connect(DATABASE_URL, sslmode='require')
+            self._conn.autocommit = False
+        def cursor(self):
+            return _PGCursor(self._conn, self._conn.cursor())
+        def commit(self):
+            self._conn.commit()
+        def close(self):
+            self._conn.close()
+        def rollback(self):
+            self._conn.rollback()
+
+    class _PGCursor:
+        def __init__(self, conn, cur):
+            self._conn = conn
+            self._cur = cur
+        def execute(self, sql, params=None):
+            sql = _fix_sql(sql)
+            if 'ALTER TABLE' in sql and 'ADD COLUMN' in sql:
+                try:
+                    if params: self._cur.execute(sql, params)
+                    else: self._cur.execute(sql)
+                    self._conn.commit()
+                except Exception:
+                    self._conn.rollback()
+                return
+            try:
+                if params: self._cur.execute(sql, params)
+                else: self._cur.execute(sql)
+            except Exception as e:
+                self._conn.rollback()
+                raise e
+        def executemany(self, sql, seq):
+            sql = _fix_sql(sql)
+            self._cur.executemany(sql, seq)
+        def fetchone(self):
+            r = self._cur.fetchone()
+            if r is None: return None
+            return tuple(r) if isinstance(r, (list, tuple)) else tuple(r.values()) if hasattr(r, 'values') else tuple(r)
+        def fetchall(self):
+            rows = self._cur.fetchall()
+            result = []
+            for r in rows:
+                if isinstance(r, (list, tuple)): result.append(tuple(r))
+                elif hasattr(r, 'values'): result.append(tuple(r.values()))
+                else: result.append(tuple(r))
+            return result
+        def __iter__(self):
+            return iter(self.fetchall())
+
+    class sqlite3:
+        @staticmethod
+        def connect(db):
+            return _PGConn()
+
+    BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+    USERS_DB = 'users'
+    STORE_DB = 'store'
+
+else:
+    import sqlite3
+    BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+    USERS_DB = os.path.join(BASE_DIR, 'users.db')
+    STORE_DB = os.path.join(BASE_DIR, 'store.db')
+
 app = Flask(__name__)
 app.secret_key = 'elite-admin-secret-9912'
 
-# ── Same DB files as main store ──
-BASE_DIR   = os.path.dirname(os.path.abspath(__file__))
-USERS_DB   = os.path.join(BASE_DIR, 'users.db')
-STORE_DB   = os.path.join(BASE_DIR, 'store.db')
 ADMIN_PASS = 'Admin@1234'   # same as main app
 
 RATES   = {'USD':1,'NGN':1600,'GBP':0.79,'EUR':0.92,'GHS':15.5}

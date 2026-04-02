@@ -16,14 +16,16 @@ if DATABASE_URL:
     import psycopg2.extras
 
     def _fix_sql(sql):
+        import re
         sql = sql.replace('?', '%s')
         sql = sql.replace('INTEGER PRIMARY KEY AUTOINCREMENT', 'SERIAL PRIMARY KEY')
         sql = sql.replace(' AUTOINCREMENT', '')
         sql = sql.replace('INSERT OR REPLACE INTO', 'INSERT INTO')
         sql = sql.replace('INSERT OR IGNORE INTO', 'INSERT INTO')
-        # Fix double-quoted strings to single-quoted (SQLite allows "string", PG does not)
-        import re
-        sql = re.sub(r' DEFAULT "([^"]*)"', r" DEFAULT ''", sql)
+        sql = re.sub(r' DEFAULT "([^"]*)"', r" DEFAULT '\1'", sql)
+        sql = re.sub(r"datetime\('now',\s*'-(\d+) hours'\)", r"(NOW() - INTERVAL '\1 hours')::text", sql)
+        sql = re.sub(r"datetime\('now',\s*'-(\d+) days'\)", r"(NOW() - INTERVAL '\1 days')::text", sql)
+        sql = re.sub(r"datetime\('now'\)", "NOW()::text", sql)
         return sql
 
     class _PGConn:

@@ -24,6 +24,10 @@ if DATABASE_URL:
         sql = sql.replace('INSERT OR REPLACE INTO', 'INSERT INTO')
         sql = sql.replace('INSERT OR IGNORE INTO', 'INSERT INTO')
         sql = re.sub(r' DEFAULT "([^"]*)"', r" DEFAULT '\1'", sql)
+        # Fix double-quoted string values in WHERE clauses (SQLite allows, PG does not)
+        import re as _re
+        sql = _re.sub(r'=("[^"]*")', lambda m: "='" + m.group(1)[1:-1] + "'", sql)
+        sql = _re.sub(r' IN \("([^"]*)"\)', lambda m: " IN ('" + m.group(1) + "')", sql)
         return sql
 
     class _PGConn:
@@ -580,7 +584,7 @@ def admin_dashboard():
     total_orders = cs.fetchone()[0]
     cs.execute('SELECT COALESCE(SUM(total),0) FROM orders')
     total_rev = cs.fetchone()[0]
-    cs.execute('SELECT COUNT(*) FROM orders WHERE status="confirmed" OR status="processing"')
+    cs.execute("SELECT COUNT(*) FROM orders WHERE status='confirmed' OR status='processing'")
     pending = cs.fetchone()[0]
     cs.execute('SELECT COUNT(*) FROM products WHERE stock <= 5')
     low_stock = cs.fetchone()[0]

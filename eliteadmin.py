@@ -140,6 +140,39 @@ def patch_payment_labels():
 
 patch_payment_labels()
 
+def init_deletion_log():
+    conn = sqlite3.connect(STORE_DB)
+    c = conn.cursor()
+    try:
+        c.execute('''CREATE TABLE IF NOT EXISTS deletion_log (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            record_type TEXT NOT NULL,
+            record_id TEXT,
+            summary TEXT NOT NULL,
+            deleted_at TEXT NOT NULL
+        )''')
+        conn.commit()
+    except: pass
+    conn.close()
+
+init_deletion_log()
+
+def log_deletion(record_type, record_id, summary):
+    try:
+        conn = sqlite3.connect(STORE_DB)
+        c = conn.cursor()
+        try:
+            c.execute('ALTER TABLE deletion_log ADD COLUMN deleted_at TEXT NOT NULL DEFAULT ""')
+            conn.commit()
+        except: pass
+        now = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+        c.execute('INSERT INTO deletion_log (record_type, record_id, summary, deleted_at) VALUES (?,?,?,?)',
+                  (record_type, str(record_id), summary, now))
+        conn.commit()
+        conn.close()
+    except Exception as e:
+        print(f'log_deletion error: {e}')
+
 def admin_required(f):
     from functools import wraps
     @wraps(f)
@@ -282,6 +315,7 @@ def sidebar(active='dashboard'):
         ('orders',    '📦', 'Orders',    '/admin-panel/orders'),
         ('users',     '👥', 'Users',     '/admin-panel/users'),
         ('reviews',   '⭐', 'Reviews',   '/admin-panel/reviews'),
+        ('records',   '🗂️', 'Records',   '/admin-panel/records'),
     ]
     nav = ''
     for k,icon,label,url in items:
@@ -824,39 +858,96 @@ def admin_products():
     rows = c.fetchall()
     conn.close()
 
-    rows_html = ''.join(f'''<tr id="prow-{r[0]}">
-        <td style="padding:8px;"><input type="checkbox" class="prod-chk" value="{r[0]}" onchange="updateBulkBar()" style="width:16px;height:16px;accent-color:var(--gold);cursor:pointer;"></td>
-        <td style="font-family:'DM Mono',monospace;color:var(--gray);font-size:11px">#{r[0]}</td>
-        <td><strong>{r[1]}</strong><div style="font-size:11px;color:#888;margin-top:2px;max-width:180px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" title="{r[2]}">{r[2] or ''}</div></td>
+    # Group products by name (case-insensitive) maintaining insertion order
+    from collections import OrderedDict
+    groups = OrderedDict()
+    for r in sorted(rows, key=lambda x: x[0]):
+        key = r[1].strip().lower()
+        if key not in groups:
+            groups[key] = []
+        groups[key].append(r)
+    # Re-sort groups so multi-variant groups come first when not searching
+    group_list = list(groups.values())
+
+    def make_variant_row(r, indent=True):
+        stock_val = r[7] if len(r) > 7 else 0
+        low = stock_val <= 5
+        indent_style = 'background:rgba(255,255,255,0.015);' if indent else ''
+        desc_safe = (r[2] or '').replace("'", "\'").replace('"', '&quot;')
+        name_safe = r[1].replace("'", "\'")
+        cat_safe  = r[4]
+        type_safe = r[5]
+        return f'''<tr id="prow-{r[0]}" class="variant-row" style="{indent_style}">
+        <td style="padding:8px;padding-left:{'32px' if indent else '8px'};"><input type="checkbox" class="prod-chk" value="{r[0]}" onchange="updateBulkBar()" style="width:16px;height:16px;accent-color:var(--gold);cursor:pointer;"></td>
+        <td style="font-family:\'DM Mono\',monospace;color:var(--gray);font-size:11px;padding-left:{'28px' if indent else '16px'}">#{r[0]}</td>
+        <td style="padding-left:{'28px' if indent else '16px'}">
+          {'<span style="color:var(--gray);font-size:14px;margin-right:6px;">↳</span>' if indent else ''}<strong style="font-size:{'12px' if indent else '13px'}">{r[1]}</strong>
+          <div style="font-size:11px;color:#888;margin-top:2px;max-width:180px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" title="{r[2]}">{r[2] or ''}</div>
+        </td>
         <td><span class="badge badge-{r[4].lower()}">{r[4]}</span></td>
         <td style="color:var(--gray);font-size:12px">{r[5]}</td>
         <td>
           <div class="editable">
             <span id="disp-price-{r[0]}">{fmt(r[3])}</span>
-            <button class="edit-btn" id="edit-btn-price-{r[0]}" onclick="editInline('price',{r[0]},{r[3]})">✏️</button>
+            <button class="edit-btn" id="edit-btn-price-{r[0]}" onclick="editInline(\'price\',{r[0]},{r[3]})">✏️</button>
             <input class="edit-input" id="inp-price-{r[0]}" type="number" step="0.01">
-            <button class="save-btn" id="save-btn-price-{r[0]}" onclick="saveProd('price',{r[0]})">Save</button>
-            <button class="cancel-btn" id="cancel-btn-price-{r[0]}" onclick="cancelInline('price',{r[0]})">✕</button>
+            <button class="save-btn" id="save-btn-price-{r[0]}" onclick="saveProd(\'price\',{r[0]})">Save</button>
+            <button class="cancel-btn" id="cancel-btn-price-{r[0]}" onclick="cancelInline(\'price\',{r[0]})">✕</button>
           </div>
         </td>
         <td>
           <div class="editable">
-            <span id="disp-stock-{r[0]}" style="{'color:var(--red);font-weight:700' if (r[7] if len(r)>7 else 0)<=5 else ''}">{r[7] if len(r)>7 else 0}{'⚠️' if (r[7] if len(r)>7 else 0)<=5 else ''}</span>
-            <button class="edit-btn" id="edit-btn-stock-{r[0]}" onclick="editInline('stock',{r[0]},{r[7] if len(r)>7 else 0})">✏️</button>
+            <span id="disp-stock-{r[0]}" style="{'color:var(--red);font-weight:700' if low else ''}">{stock_val}{'⚠️' if low else ''}</span>
+            <button class="edit-btn" id="edit-btn-stock-{r[0]}" onclick="editInline(\'stock\',{r[0]},{stock_val})">✏️</button>
             <input class="edit-input" id="inp-stock-{r[0]}" type="number" min="0">
-            <button class="save-btn" id="save-btn-stock-{r[0]}" onclick="saveProd('stock',{r[0]})">Save</button>
-            <button class="cancel-btn" id="cancel-btn-stock-{r[0]}" onclick="cancelInline('stock',{r[0]})">✕</button>
+            <button class="save-btn" id="save-btn-stock-{r[0]}" onclick="saveProd(\'stock\',{r[0]})">Save</button>
+            <button class="cancel-btn" id="cancel-btn-stock-{r[0]}" onclick="cancelInline(\'stock\',{r[0]})">✕</button>
           </div>
         </td>
         <td>
-          <button class="btn btn-ghost" style="font-size:11px;padding:5px 10px;" onclick="openEditModal({r[0]},'{r[1].replace("'","\\'")}',{r[3]},{r[7] if len(r)>7 else 0},'{r[2] or ''}','{r[4]}','{r[5]}')">Edit</button>
-          <button class="btn btn-danger" style="font-size:11px;padding:5px 10px;margin-left:4px;" onclick="confirmDelete('Delete {r[1].replace(chr(39), chr(96))}?','/admin-panel/products/{r[0]}/delete')">Delete</button>
+          <button class="btn btn-ghost" style="font-size:11px;padding:5px 10px;" onclick="openEditModal({r[0]},\'{name_safe}\',{r[3]},{stock_val},\'{desc_safe}\',\'{cat_safe}\',\'{type_safe}\')">Edit</button>
+          <button class="btn btn-danger" style="font-size:11px;padding:5px 10px;margin-left:4px;" onclick="confirmDelete(\'Delete {r[1].replace(chr(39), chr(96))}?\',\'/admin-panel/products/{r[0]}/delete\')">Delete</button>
         </td>
-    </tr>''' for r in rows)
+    </tr>'''
+
+    rows_html = ''
+    for variants in group_list:
+        if len(variants) == 1:
+            # Single product — show normally, no folder
+            rows_html += make_variant_row(variants[0], indent=False)
+        else:
+            # Group folder row
+            gname = variants[0][1]
+            gcat  = variants[0][4]
+            gtype = variants[0][5]
+            total_stock = sum((r[7] if len(r) > 7 else 0) for r in variants)
+            min_price = min(r[3] for r in variants)
+            group_ids = [str(r[0]) for r in variants]
+            gid = f"grp-{variants[0][0]}"
+            rows_html += f'''<tr id="{gid}-header" onclick="toggleGroup(\'{gid}\')" style="cursor:pointer;background:rgba(232,184,75,0.06);border-left:3px solid var(--gold);">
+        <td style="padding:8px;"><input type="checkbox" class="group-chk" data-group="{gid}" data-ids="{','.join(group_ids)}" onchange="toggleGroupChk(this)" onclick="event.stopPropagation()" style="width:16px;height:16px;accent-color:var(--gold);cursor:pointer;"></td>
+        <td style="font-family:\'DM Mono\',monospace;color:var(--gold);font-size:11px" colspan="1">
+          <span id="{gid}-arrow" style="display:inline-block;transition:transform 0.2s;margin-right:4px;">▶</span>
+          📁
+        </td>
+        <td colspan="1"><strong style="color:var(--gold)">{gname}</strong>
+          <span style="font-size:11px;background:rgba(232,184,75,0.15);color:var(--gold);padding:2px 8px;border-radius:20px;margin-left:8px;font-weight:700;">{len(variants)} styles</span>
+        </td>
+        <td><span class="badge badge-{gcat.lower()}">{gcat}</span></td>
+        <td style="color:var(--gray);font-size:12px">{gtype}</td>
+        <td style="font-weight:600;color:var(--gold)">from {fmt(min_price)}</td>
+        <td style="color:var(--gray);font-size:12px">{total_stock} total</td>
+        <td></td>
+    </tr>'''
+            for r in variants:
+                rows_html += f'''<tr id="{gid}-wrap-{r[0]}" class="{gid}-child" style="display:none;">
+        <td colspan="8" style="padding:0;">
+          <table style="width:100%;border-collapse:collapse;">{make_variant_row(r, indent=True)}</table>
+        </td></tr>'''
 
     content = f'''
 <div class="page-header">
-  <div class="page-title">Products <span>({len(rows)})</span></div>
+  <div class="page-title">Products <span>({len(rows)} variants, {len(group_list)} groups)</span></div>
   <button class="btn btn-gold" onclick="openModal('addModal')">+ Add Product</button>
 </div>
 
@@ -1107,6 +1198,21 @@ function openEditModal(id, name, price, stock, desc, cat, type) {{
     document.getElementById('edit-type').value = type;
     openModal('editModal');
 }}
+function toggleGroup(gid) {{
+    var children = document.querySelectorAll('.' + gid + '-child');
+    var arrow = document.getElementById(gid + '-arrow');
+    var isOpen = children[0] && children[0].style.display !== 'none';
+    children.forEach(function(el) {{ el.style.display = isOpen ? 'none' : 'table-row'; }});
+    if (arrow) arrow.style.transform = isOpen ? '' : 'rotate(90deg)';
+}}
+function toggleGroupChk(chk) {{
+    var ids = chk.dataset.ids.split(',');
+    ids.forEach(function(id) {{
+        var c = document.querySelector('.prod-chk[value="' + id + '"]');
+        if (c) {{ c.checked = chk.checked; }}
+    }});
+    updateBulkBar();
+}}
 </script>'''
     return page(content, 'products', 'Products')
 
@@ -1204,6 +1310,9 @@ def admin_bulk_delete_products():
     conn = sqlite3.connect(STORE_DB)
     c = conn.cursor()
     placeholders = ','.join('?' * len(ids))
+    c.execute(f'SELECT id, name, category, type, price FROM products WHERE id IN ({placeholders})', ids)
+    for pr in c.fetchall():
+        log_deletion('Product', pr[0], f'{pr[1]} | {pr[2]} › {pr[3]} | ${pr[4]:.2f}')
     c.execute(f'DELETE FROM products WHERE id IN ({placeholders})', ids)
     conn.commit()
     conn.close()
@@ -1214,6 +1323,10 @@ def admin_bulk_delete_products():
 def admin_delete_product(pid):
     conn = sqlite3.connect(STORE_DB)
     c = conn.cursor()
+    c.execute('SELECT name, category, type, price FROM products WHERE id=?', (pid,))
+    pr = c.fetchone()
+    if pr:
+        log_deletion('Product', pid, f'{pr[0]} | {pr[1]} › {pr[2]} | ${pr[3]:.2f}')
     c.execute('DELETE FROM products WHERE id=?', (pid,))
     conn.commit(); conn.close()
     return redirect(url_for('admin_products'))
@@ -1228,13 +1341,18 @@ def admin_orders():
     q = request.args.get('q','')
     conn = sqlite3.connect(STORE_DB)
     c = conn.cursor()
+    # Ensure cancelled_by column exists
+    try:
+        c.execute('ALTER TABLE orders ADD COLUMN cancelled_by TEXT DEFAULT ""')
+        conn.commit()
+    except: pass
     try:
         if status_filter:
-            c.execute('SELECT id,user_email,items,total,status,created_at,payment_method FROM orders WHERE status=? ORDER BY id DESC', (status_filter,))
+            c.execute('SELECT id,user_email,items,total,status,created_at,payment_method,cancelled_by FROM orders WHERE status=? ORDER BY id DESC', (status_filter,))
         elif q:
-            c.execute('SELECT id,user_email,items,total,status,created_at,payment_method FROM orders WHERE user_email LIKE ? ORDER BY id DESC', (f'%{q}%',))
+            c.execute('SELECT id,user_email,items,total,status,created_at,payment_method,cancelled_by FROM orders WHERE user_email LIKE ? ORDER BY id DESC', (f'%{q}%',))
         else:
-            c.execute('SELECT id,user_email,items,total,status,created_at,payment_method FROM orders ORDER BY id DESC')
+            c.execute('SELECT id,user_email,items,total,status,created_at,payment_method,cancelled_by FROM orders ORDER BY id DESC')
     except:
         if status_filter:
             c.execute('SELECT id,user_email,items,total,status,created_at FROM orders WHERE status=? ORDER BY id DESC', (status_filter,))
@@ -1261,13 +1379,18 @@ def admin_orders():
             return ', '.join(parts)
         except: return items_json[:60]
 
-    # Build per-user order number (order #1, #2, #3 for each user)
+    # Build per-user order number using ALL orders (not just filtered) so deletions renumber correctly
+    conn_all = sqlite3.connect(STORE_DB)
+    c_all = conn_all.cursor()
+    c_all.execute('SELECT id, user_email FROM orders ORDER BY id ASC')
+    all_order_rows = c_all.fetchall()
+    conn_all.close()
     user_order_counts = {}
     user_order_nums = {}
-    for r in sorted(rows, key=lambda x: x[0]):
-        email = r[1]
+    for ar in all_order_rows:
+        email = ar[1]
         user_order_counts[email] = user_order_counts.get(email, 0) + 1
-        user_order_nums[r[0]] = user_order_counts[email]
+        user_order_nums[ar[0]] = user_order_counts[email]
 
     rows_html = ''.join(f'''<tr>
         <td><a href="/admin-panel/orders/{r[0]}" style="color:var(--gold);font-family:'DM Mono',monospace;font-size:12px">#{r[0]}</a></td>
@@ -1275,12 +1398,13 @@ def admin_orders():
         <td style="font-size:11px;color:var(--gray);max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{parse_items(r[2])}</td>
         <td style="font-weight:700;color:var(--gold)">{fmt(r[3])}</td>
         <td>
-          <form method="POST" action="/admin-panel/orders/{r[0]}/status" style="display:flex;gap:6px;align-items:center;">
+          {"" if (r[7] if len(r)>7 else '') == 'customer' else f"""<form method="POST" action="/admin-panel/orders/{r[0]}/status" style="display:flex;gap:6px;align-items:center;">
             <select name="status" class="form-input" style="width:130px;padding:5px 8px;font-size:12px;">
               {''.join(f'<option value="{s}" {"selected" if r[4]==s else ""}>{s}</option>' for s in STATUS_OPTIONS)}
             </select>
             <button type="submit" class="btn btn-green" style="padding:5px 10px;font-size:11px;">Update</button>
-          </form>
+          </form>"""}
+          {f'<div style="display:inline-flex;align-items:center;gap:6px;background:rgba(255,71,87,0.1);border:1px solid rgba(255,71,87,0.25);border-radius:8px;padding:6px 12px;"><span style="font-size:14px;">👤</span><div><div style="font-size:11px;font-weight:700;color:var(--red);">Cancelled by user</div><div style="font-size:10px;color:var(--gray);">Status locked</div></div></div>' if (r[7] if len(r)>7 else '') == "customer" else ""}
         </td>
         <td style="font-size:11px;color:var(--gray)">{r[5] if len(r)>5 else ''}</td>
         <td style="font-size:11px;color:var(--gray)">{(lambda p: 
@@ -1371,23 +1495,30 @@ def export_orders_excel():
 def admin_order_detail(oid):
     conn = sqlite3.connect(STORE_DB)
     c = conn.cursor()
+    # Ensure cancelled_by column exists
     try:
-        c.execute('SELECT id,user_email,items,total,status,created_at,payment_method FROM orders WHERE id=?', (oid,))
+        c.execute('ALTER TABLE orders ADD COLUMN cancelled_by TEXT DEFAULT ""')
+        conn.commit()
+    except: pass
+    try:
+        c.execute('SELECT id,user_email,items,total,status,created_at,payment_method,cancelled_by FROM orders WHERE id=?', (oid,))
     except:
         c.execute('SELECT id,user_email,items,total,status,created_at FROM orders WHERE id=?', (oid,))
     r = c.fetchone()
     conn.close()
     if not r: return redirect(url_for('admin_orders'))
+    cancelled_by = r[7] if len(r) > 7 else ''
     try:
         items = json.loads(r[2])
         if isinstance(items, str): items = json.loads(items)
     except: items = []
-    # Calculate which order number this is for this customer
+    # Calculate which order number this is for this customer (positional, so deletions renumber correctly)
     conn2 = sqlite3.connect(STORE_DB)
     c2 = conn2.cursor()
-    c2.execute('SELECT COUNT(*) FROM orders WHERE user_email=? AND id<=?', (r[1], r[0]))
-    user_order_num = c2.fetchone()[0]
+    c2.execute('SELECT id FROM orders WHERE user_email=? ORDER BY id ASC', (r[1],))
+    user_order_ids = [row[0] for row in c2.fetchall()]
     conn2.close()
+    user_order_num = user_order_ids.index(r[0]) + 1 if r[0] in user_order_ids else 1
     def item_row(i):
         size = i.get('size','')
         desc = i.get('desc','')
@@ -1396,6 +1527,30 @@ def admin_order_detail(oid):
         return f'<tr><td><strong>{i.get("name","?")}</strong>{meta_html}</td><td>{i.get("qty",1)}</td><td>{fmt(i.get("price",0))}</td><td>{fmt(i.get("price",0)*i.get("qty",1))}</td></tr>'
     items_html = ''.join(item_row(i) for i in items)
     STATUS_OPTIONS = ['confirmed','processing','shipped','delivered','cancelled']
+
+    # Status panel: locked if cancelled by user
+    if cancelled_by == 'customer':
+        status_panel = f'''
+<div class="card" style="padding:24px;">
+  <div class="card-title" style="margin-bottom:16px;">Update Status</div>
+  <div style="display:flex;flex-direction:column;align-items:center;gap:10px;padding:20px;background:rgba(255,71,87,0.06);border:1.5px solid rgba(255,71,87,0.2);border-radius:10px;">
+    <span style="font-size:32px;">🔒</span>
+    <div style="font-weight:700;color:var(--red);font-size:14px;">Cancelled by User</div>
+    <div style="font-size:12px;color:var(--gray);text-align:center;line-height:1.6;">This order was cancelled by the customer.<br>Status cannot be changed.</div>
+  </div>
+</div>'''
+    else:
+        status_panel = f'''
+<div class="card" style="padding:24px;">
+  <div class="card-title" style="margin-bottom:16px;">Update Status</div>
+  <form method="POST" action="/admin-panel/orders/{r[0]}/status">
+    <select name="status" class="form-input" style="margin-bottom:12px;">
+      {''.join(f'<option value="{s}" {"selected" if r[4]==s else ""}>{s}</option>' for s in STATUS_OPTIONS)}
+    </select>
+    <button type="submit" class="btn btn-gold" style="width:100%;">Update Status</button>
+  </form>
+</div>'''
+
     content = f'''
 <div class="page-header">
   <div class="page-title">Order <span>#{r[0]}</span></div>
@@ -1407,7 +1562,7 @@ def admin_order_detail(oid):
   <table>
     <tr><td style="color:var(--gray);font-size:12px;padding:8px 0">Customer</td><td style="font-size:13px">{r[1]}<br><span style="font-size:11px;color:var(--gold);">Their Order #{user_order_num}</span></td></tr>
     <tr><td style="color:var(--gray);font-size:12px;padding:8px 0">Total</td><td style="font-weight:700;color:var(--gold)">{fmt(r[3])}</td></tr>
-    <tr><td style="color:var(--gray);font-size:12px;padding:8px 0">Status</td><td><span class="badge badge-{r[4]}">{r[4]}</span></td></tr>
+    <tr><td style="color:var(--gray);font-size:12px;padding:8px 0">Status</td><td><span class="badge badge-{r[4]}">{r[4]}</span>{f'<span style="font-size:11px;color:var(--red);font-weight:600;margin-left:8px;">👤 by user</span>' if cancelled_by == "customer" else ""}</td></tr>
     <tr><td style="color:var(--gray);font-size:12px;padding:8px 0">Date</td><td style="font-size:12px">{r[5] if len(r)>5 else 'N/A'}</td></tr>
     <tr><td style="color:var(--gray);font-size:12px;padding:8px 0">Payment</td><td style="font-size:12px;font-weight:600">{(lambda p: 
     '🏦 Bank Transfer'    if p in ('Bank Transfer','bank','bank transfer') else
@@ -1419,15 +1574,7 @@ def admin_order_detail(oid):
 )((r[6] if len(r)>6 else '') or 'Card')}</td></tr>
   </table>
 </div>
-<div class="card" style="padding:24px;">
-  <div class="card-title" style="margin-bottom:16px;">Update Status</div>
-  <form method="POST" action="/admin-panel/orders/{r[0]}/status">
-    <select name="status" class="form-input" style="margin-bottom:12px;">
-      {''.join(f'<option value="{s}" {"selected" if r[4]==s else ""}>{s}</option>' for s in STATUS_OPTIONS)}
-    </select>
-    <button type="submit" class="btn btn-gold" style="width:100%;">Update Status</button>
-  </form>
-</div>
+{status_panel}
 </div>
 <div class="card" style="margin-top:0;">
   <div class="card-header"><div class="card-title">Items Ordered</div></div>
@@ -1442,6 +1589,14 @@ def admin_update_order_status(oid):
     status = request.form.get('status')
     conn = sqlite3.connect(STORE_DB)
     c = conn.cursor()
+    # Block if cancelled by user
+    try:
+        c.execute('SELECT cancelled_by FROM orders WHERE id=?', (oid,))
+        row = c.fetchone()
+        if row and row[0] == 'customer':
+            conn.close()
+            return redirect(request.referrer or url_for('admin_orders'))
+    except: pass
     c.execute('UPDATE orders SET status=? WHERE id=?', (status, oid))
     conn.commit(); conn.close()
     return redirect(request.referrer or url_for('admin_orders'))
@@ -1512,10 +1667,18 @@ function verifyUser(email) {{
 def admin_delete_user(email):
     conn = sqlite3.connect(USERS_DB)
     c = conn.cursor()
+    c.execute('SELECT name, email, verified, registered_at FROM users WHERE email=?', (email,))
+    u = c.fetchone()
+    if u:
+        log_deletion('User', email, f'{u[0]} | {u[1]} | {"Verified" if u[2] else "Unverified"} | Joined {u[3] or "N/A"}')
     c.execute('DELETE FROM users WHERE email=?', (email,))
     conn.commit(); conn.close()
     conn2 = sqlite3.connect(STORE_DB)
     c2 = conn2.cursor()
+    # Log all their orders before deleting
+    c2.execute('SELECT id, total, status, created_at FROM orders WHERE user_email=?', (email,))
+    for o in c2.fetchall():
+        log_deletion('Order', o[0], f'Order #{o[0]} by {email} | ${o[1]:.2f} | {o[2]} | {o[3]}')
     c2.execute('DELETE FROM orders WHERE user_email=?', (email,))
     try: c2.execute('DELETE FROM wishlist WHERE user_email=?', (email,))
     except: pass
@@ -1575,9 +1738,141 @@ def admin_reviews():
 def admin_delete_review(rid):
     conn = sqlite3.connect(STORE_DB)
     c = conn.cursor()
+    c.execute('SELECT r.user_email, p.name, r.rating, r.comment FROM reviews r LEFT JOIN products p ON r.product_id=p.id WHERE r.id=?', (rid,))
+    rv = c.fetchone()
+    if rv:
+        stars = '★' * rv[2] + '☆' * (5 - rv[2])
+        log_deletion('Review', rid, f'By {rv[0]} on "{rv[1] or "Unknown"}" | {stars} | {rv[3] or "No comment"}')
     c.execute('DELETE FROM reviews WHERE id=?', (rid,))
     conn.commit(); conn.close()
     return redirect(url_for('admin_reviews'))
+
+# ─────────────────────────────────────────
+# RECORDS (Deletion Log)
+# ─────────────────────────────────────────
+@app.route('/admin-panel/records')
+@admin_required
+def admin_records():
+    record_type = request.args.get('type', '')
+    q = request.args.get('q', '')
+    conn = sqlite3.connect(STORE_DB)
+    c = conn.cursor()
+    init_deletion_log()
+    try:
+        if record_type and q:
+            c.execute('SELECT id, record_type, record_id, summary, deleted_at FROM deletion_log WHERE record_type=? AND summary LIKE ? ORDER BY id DESC', (record_type, f'%{q}%'))
+        elif record_type:
+            c.execute('SELECT id, record_type, record_id, summary, deleted_at FROM deletion_log WHERE record_type=? ORDER BY id DESC', (record_type,))
+        elif q:
+            c.execute('SELECT id, record_type, record_id, summary, deleted_at FROM deletion_log WHERE summary LIKE ? ORDER BY id DESC', (f'%{q}%',))
+        else:
+            c.execute('SELECT id, record_type, record_id, summary, deleted_at FROM deletion_log ORDER BY id DESC')
+        rows = c.fetchall()
+    except:
+        rows = []
+    # Counts per type
+    counts = {}
+    for t in ['User', 'Order', 'Product', 'Review']:
+        try:
+            c.execute('SELECT COUNT(*) FROM deletion_log WHERE record_type=?', (t,))
+            counts[t] = c.fetchone()[0]
+        except: counts[t] = 0
+    try:
+        c.execute('SELECT COUNT(*) FROM deletion_log')
+        total_count = c.fetchone()[0]
+    except: total_count = 0
+    conn.close()
+
+    TYPE_ICONS = {'User': '👤', 'Order': '📦', 'Product': '🛍️', 'Review': '⭐'}
+    TYPE_COLORS = {'User': 'blue', 'Order': 'gold', 'Product': 'purple', 'Review': 'green'}
+    BADGE_STYLES = {
+        'User':    'background:rgba(61,142,248,0.15);color:var(--blue)',
+        'Order':   'background:rgba(232,184,75,0.15);color:var(--gold)',
+        'Product': 'background:rgba(168,85,247,0.15);color:var(--purple)',
+        'Review':  'background:rgba(46,213,115,0.15);color:var(--green)',
+    }
+
+    rows_html = ''.join(f'''<tr id="rec-{r[0]}">
+        <td style="font-family:'DM Mono',monospace;color:var(--gray);font-size:11px">#{r[0]}</td>
+        <td><span style="padding:3px 10px;border-radius:20px;font-size:11px;font-weight:700;{BADGE_STYLES.get(r[1],'')}">{TYPE_ICONS.get(r[1],'🗑️')} {r[1]}</span></td>
+        <td style="font-family:'DM Mono',monospace;font-size:11px;color:var(--gray)">{r[2] or '—'}</td>
+        <td style="font-size:12px;max-width:340px;word-break:break-word;">{r[3]}</td>
+        <td style="font-size:11px;color:var(--gray);white-space:nowrap">{r[4]}</td>
+        <td><button class="btn btn-danger" style="font-size:11px;padding:4px 10px;" onclick="deleteRecord({r[0]})">Remove</button></td>
+    </tr>''' for r in rows) or '<tr><td colspan="6" style="text-align:center;color:var(--gray);padding:48px">No deletion records found</td></tr>'
+
+    stat_cards = ''.join(f'''
+    <div class="stat-card {TYPE_COLORS.get(t,'gold')}">
+        <div class="stat-label">{TYPE_ICONS.get(t,"")} Deleted {t}s</div>
+        <div class="stat-value">{counts.get(t,0)}</div>
+    </div>''' for t in ['User', 'Order', 'Product', 'Review'])
+
+    type_tabs = '<a href="/admin-panel/records" class="tab ' + ('active' if not record_type else '') + '">All (' + str(total_count) + ')</a>'
+    for t in ['User', 'Order', 'Product', 'Review']:
+        active_cls = 'active' if record_type == t else ''
+        type_tabs += f'<a href="/admin-panel/records?type={t}" class="tab {active_cls}">{TYPE_ICONS.get(t,"")} {t}s ({counts.get(t,0)})</a>'
+
+    content = f'''
+<div class="page-header">
+  <div class="page-title">Deletion <span>Records</span></div>
+  <div style="display:flex;gap:10px;">
+    <button class="btn btn-danger" onclick="clearAllRecords()" {'style="display:none"' if total_count==0 else ''}>🗑️ Clear All Records</button>
+  </div>
+</div>
+<div class="stats-grid" style="grid-template-columns:repeat(4,1fr);">{stat_cards}</div>
+<div class="card">
+  <div class="card-header" style="flex-direction:column;align-items:flex-start;gap:12px;">
+    <div class="tabs" style="width:100%;margin-bottom:0;">{type_tabs}</div>
+    <form method="GET" style="display:flex;gap:8px;width:100%;" action="/admin-panel/records">
+      {"<input type=\"hidden\" name=\"type\" value=\"" + record_type + "\">" if record_type else ""}
+      <input name="q" value="{q}" placeholder="🔍 Search records..." class="search-input" style="flex:1;">
+      <button type="submit" class="btn btn-gold">Search</button>
+      <a href="/admin-panel/records{("?type="+record_type) if record_type else ""}" class="btn btn-ghost">Clear</a>
+    </form>
+  </div>
+  <table>
+    <thead><tr><th>#</th><th>Type</th><th>Record ID</th><th>Details</th><th>Deleted At</th><th>Action</th></tr></thead>
+    <tbody>{rows_html}</tbody>
+  </table>
+</div>
+<script>
+function deleteRecord(id) {{
+    if(!confirm('Remove this log entry?')) return;
+    fetch('/admin-panel/records/' + id + '/delete', {{method:'POST'}})
+    .then(r=>r.json()).then(d=>{{
+        if(d.success) {{
+            document.getElementById('rec-'+id).remove();
+            showToast('Record removed');
+        }}
+    }});
+}}
+function clearAllRecords() {{
+    if(!confirm('Clear ALL deletion records? This cannot be undone.')) return;
+    fetch('/admin-panel/records/clear', {{method:'POST'}})
+    .then(r=>r.json()).then(d=>{{
+        if(d.success) {{ showToast('All records cleared'); setTimeout(()=>location.reload(),800); }}
+    }});
+}}
+</script>'''
+    return page(content, 'records', 'Deletion Records')
+
+@app.route('/admin-panel/records/<int:rid>/delete', methods=['POST'])
+@admin_required
+def admin_delete_record(rid):
+    conn = sqlite3.connect(STORE_DB)
+    c = conn.cursor()
+    c.execute('DELETE FROM deletion_log WHERE id=?', (rid,))
+    conn.commit(); conn.close()
+    return jsonify({'success': True})
+
+@app.route('/admin-panel/records/clear', methods=['POST'])
+@admin_required
+def admin_clear_records():
+    conn = sqlite3.connect(STORE_DB)
+    c = conn.cursor()
+    c.execute('DELETE FROM deletion_log')
+    conn.commit(); conn.close()
+    return jsonify({'success': True})
 
 # ─────────────────────────────────────────
 # RUN

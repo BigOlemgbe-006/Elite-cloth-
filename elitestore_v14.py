@@ -234,6 +234,30 @@ def init_store_db():
         added_at TEXT DEFAULT CURRENT_TIMESTAMP,
         UNIQUE(user_email, product_id)
     )""")
+    # Notifications table
+    c.execute("""CREATE TABLE IF NOT EXISTS notifications (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_email TEXT NOT NULL,
+        type TEXT NOT NULL,
+        title TEXT NOT NULL,
+        message TEXT NOT NULL,
+        is_read INTEGER DEFAULT 0,
+        created_at TEXT DEFAULT CURRENT_TIMESTAMP
+    )""")
+    # Per-size stock table
+    c.execute("""CREATE TABLE IF NOT EXISTS product_size_stock (
+        id SERIAL PRIMARY KEY,
+        product_id INTEGER NOT NULL,
+        size TEXT NOT NULL,
+        stock INTEGER DEFAULT 10,
+        UNIQUE(product_id, size)
+    )""" if DATABASE_URL else """CREATE TABLE IF NOT EXISTS product_size_stock (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        product_id INTEGER NOT NULL,
+        size TEXT NOT NULL,
+        stock INTEGER DEFAULT 10,
+        UNIQUE(product_id, size)
+    )""")
     c.execute('SELECT COUNT(*) FROM products')
     if c.fetchone()[0] == 0:
         # (name, description, price, category, type, image_url, stock)
@@ -606,6 +630,33 @@ def get_user(email):
         return {'name': result[0], 'email': result[1], 'profile_picture': result[2], 'verified': result[3], 'registered_at': result[4] or 'N/A'}
     return None
 
+
+def push_notification(user_email, notif_type, title, message):
+    try:
+        conn = sqlite3.connect(STORE_DB)
+        c = conn.cursor()
+        c.execute("INSERT INTO notifications (user_email, type, title, message, created_at) VALUES (?,?,?,?,?)",
+                  (user_email, notif_type, title, message, datetime.now().strftime("%Y-%m-%d %H:%M")))
+        conn.commit(); conn.close()
+    except Exception as e:
+        print(f"Notification error: {e}")
+
+def push_notification_all(notif_type, title, message):
+    try:
+        uconn = sqlite3.connect(USERS_DB)
+        uc = uconn.cursor()
+        uc.execute("SELECT email FROM users")
+        emails = [r[0] for r in uc.fetchall()]
+        uconn.close()
+        conn = sqlite3.connect(STORE_DB)
+        c = conn.cursor()
+        for email in emails:
+            c.execute("INSERT INTO notifications (user_email, type, title, message, created_at) VALUES (?,?,?,?,?)",
+                      (email, notif_type, title, message, datetime.now().strftime("%Y-%m-%d %H:%M")))
+        conn.commit(); conn.close()
+    except Exception as e:
+        print(f"Broadcast notification error: {e}")
+
 def get_products(category=None, search=None, ptype=None):
     conn = sqlite3.connect(STORE_DB)
     c = conn.cursor()
@@ -711,6 +762,22 @@ STORE_STYLE = '''
 body { font-family: 'DM Sans', sans-serif; background: var(--white); color: var(--black); }
 a { text-decoration: none; color: inherit; }
 
+/* PROMO BANNER */
+.promo-banner {
+    background: var(--gold); color: var(--black);
+    text-align: center; padding: 10px 40px;
+    font-size: 13px; font-weight: 700; letter-spacing: 0.5px;
+    position: relative; z-index: 101;
+    display: flex; align-items: center; justify-content: center; gap: 12px;
+}
+.promo-banner a { color: var(--black); text-decoration: underline; font-weight: 800; }
+.promo-close {
+    position: absolute; right: 16px; top: 50%; transform: translateY(-50%);
+    background: none; border: none; font-size: 18px; cursor: pointer;
+    color: var(--black); line-height: 1; padding: 0 4px;
+}
+@media(max-width:768px){ .promo-banner { font-size: 11px; padding: 8px 36px 8px 12px; } }
+
 /* NAV */
 nav {
     position: sticky; top: 0; z-index: 100;
@@ -730,6 +797,31 @@ nav {
     letter-spacing: 0.5px; transition: background 0.2s;
 }
 .cart-btn:hover { background: var(--gold-light); }
+/* ── Notification Bell ── */
+.notif-bell-wrap { position: relative; }
+.notif-bell-btn { background: none; border: none; cursor: pointer; font-size: 22px; padding: 4px 8px; position: relative; display: flex; align-items: center; }
+.notif-badge { position: absolute; top: 0; right: 2px; background: #e74c3c; color: white; border-radius: 50%; width: 17px; height: 17px; font-size: 10px; font-weight: 800; display: flex; align-items: center; justify-content: center; display: none; }
+/* Full-screen notification panel */
+.notif-panel { position: fixed; inset: 0; background: #fff; z-index: 2000; display: none; flex-direction: column; overflow: hidden; }
+.notif-panel.open { display: flex; }
+.notif-panel-topbar { display: flex; align-items: center; gap: 14px; padding: 16px 20px; border-bottom: 2px solid #f0f0f0; background: #fff; position: sticky; top: 0; z-index: 10; }
+.notif-back-btn { display: flex; align-items: center; gap: 7px; background: #111; color: #fff; border: none; border-radius: 8px; padding: 9px 18px; font-size: 14px; font-weight: 700; cursor: pointer; letter-spacing: 0.3px; transition: background 0.15s; }
+.notif-back-btn:hover { background: #333; }
+.notif-panel-title { font-weight: 800; font-size: 18px; color: #111; flex: 1; }
+.notif-mark-all { font-size: 12px; color: var(--gold); cursor: pointer; background: none; border: none; font-weight: 700; }
+.notif-panel-body { flex: 1; overflow-y: auto; padding: 0; }
+.notif-item { padding: 16px 20px; border-bottom: 1px solid #f5f5f5; cursor: pointer; transition: background 0.15s; display: flex; gap: 14px; align-items: flex-start; }
+.notif-item:hover { background: #fafafa; }
+.notif-item.unread { background: #fffbf0; border-left: 4px solid var(--gold); }
+.notif-item.unread:hover { background: #fff8e6; }
+.notif-icon { font-size: 26px; flex-shrink: 0; margin-top: 2px; }
+.notif-body { flex: 1; min-width: 0; }
+.notif-title { font-size: 14px; font-weight: 700; color: #111; margin-bottom: 3px; }
+.notif-msg { font-size: 13px; color: #555; line-height: 1.5; }
+.notif-time { font-size: 11px; color: #aaa; margin-top: 5px; }
+.notif-empty { padding: 60px 20px; text-align: center; color: #aaa; font-size: 15px; }
+.notif-panel-footer { padding: 14px 20px; border-top: 1px solid #f0f0f0; text-align: center; background: #fafafa; }
+.notif-clear-btn { font-size: 13px; color: #aaa; cursor: pointer; background: none; border: none; }
 .cart-count {
     background: #e74c3c; color: white; border-radius: 50%;
     width: 18px; height: 18px; font-size: 11px; font-weight: 700;
@@ -1108,6 +1200,118 @@ tr:hover td { background: #fafafa; }
 '''
 
 STORE_SCRIPT = '''
+// ── NOTIFICATION BELL ──
+(function() {
+  const isLoggedIn = document.body.dataset.loggedIn === 'true';
+  if (!isLoggedIn) return;
+  // Inject full-screen panel once into body
+  if (!document.getElementById('notifPanel')) {
+    const panel = document.createElement('div');
+    panel.className = 'notif-panel';
+    panel.id = 'notifPanel';
+    panel.innerHTML = `
+      <div class="notif-panel-topbar">
+        <button class="notif-back-btn" onclick="closeNotifPanel()">&#8592; Back</button>
+        <span class="notif-panel-title">Notifications</span>
+        <button class="notif-mark-all" onclick="markAllRead()">Mark all read</button>
+      </div>
+      <div class="notif-panel-body">
+        <div id="notifList"><div class="notif-empty">Loading...</div></div>
+      </div>
+      <div class="notif-panel-footer">
+        <button class="notif-clear-btn" onclick="clearReadNotifs()">🗑 Clear read notifications</button>
+      </div>`;
+    document.body.appendChild(panel);
+  }
+  // Inject bell button into every nav
+  const navs = document.querySelectorAll('nav');
+  navs.forEach(nav => {
+    if (nav.querySelector('.notif-bell-wrap')) return;
+    const cartBtn = nav.querySelector('.cart-btn');
+    if (!cartBtn) return;
+    const wrap = document.createElement('div');
+    wrap.className = 'notif-bell-wrap';
+    wrap.style.cssText = 'display:inline-flex;align-items:center;margin-right:8px;';
+    wrap.innerHTML = `
+      <button class="notif-bell-btn" onclick="openNotifPanel()" title="Notifications">
+        🔔<span class="notif-badge" id="notifBadge"></span>
+      </button>`;
+    nav.insertBefore(wrap, cartBtn);
+  });
+  loadNotifications();
+  setInterval(loadNotifications, 30000);
+})();
+
+function openNotifPanel() {
+  const panel = document.getElementById('notifPanel');
+  if (!panel) return;
+  panel.classList.add('open');
+  document.body.style.overflow = 'hidden';
+  loadNotifications();
+}
+function closeNotifPanel() {
+  const panel = document.getElementById('notifPanel');
+  if (!panel) return;
+  panel.classList.remove('open');
+  document.body.style.overflow = '';
+}
+
+function loadNotifications() {
+  fetch('/store/api/notifications')
+    .then(r => r.json()).then(data => {
+      const badge = document.getElementById('notifBadge');
+      const list = document.getElementById('notifList');
+      if (!badge || !list) return;
+      if (data.unread > 0) {
+        badge.style.display = 'flex';
+        badge.textContent = data.unread > 9 ? '9+' : data.unread;
+      } else {
+        badge.style.display = 'none';
+      }
+      if (!data.notifications.length) {
+        list.innerHTML = '<div class="notif-empty">🔔 No notifications yet</div>';
+        return;
+      }
+      const typeIcon = { order: '📦', stock: '🏪', promo: '🎉' };
+      list.innerHTML = data.notifications.map(n => `
+        <div class="notif-item ${n.is_read ? '' : 'unread'}" onclick="readNotif(${n.id}, this)">
+          <div class="notif-icon">${typeIcon[n.type] || '🔔'}</div>
+          <div class="notif-body">
+            <div class="notif-title">${n.title}</div>
+            <div class="notif-msg">${n.message}</div>
+            <div class="notif-time">${n.created_at}</div>
+          </div>
+        </div>`).join('');
+    }).catch(() => {});
+}
+
+function readNotif(id, el) {
+  fetch('/store/api/notifications/read', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({id})});
+  if (el) { el.classList.remove('unread'); }
+  const badge = document.getElementById('notifBadge');
+  if (badge) {
+    const unread = document.querySelectorAll('.notif-item.unread').length;
+    badge.style.display = unread > 0 ? 'flex' : 'none';
+    badge.textContent = unread > 9 ? '9+' : unread;
+  }
+}
+
+function markAllRead() {
+  fetch('/store/api/notifications/read', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({})});
+  document.querySelectorAll('.notif-item.unread').forEach(el => el.classList.remove('unread'));
+  const badge = document.getElementById('notifBadge');
+  if (badge) badge.style.display = 'none';
+}
+
+function clearReadNotifs() {
+  fetch('/store/api/notifications/clear', {method:'POST'});
+  document.querySelectorAll('.notif-item:not(.unread)').forEach(el => el.remove());
+  const list = document.getElementById('notifList');
+  if (list && !list.querySelector('.notif-item')) {
+    list.innerHTML = '<div class="notif-empty">🔔 No notifications yet</div>';
+  }
+}
+
 // Cart Management
 // ── PER-USER CART ──
 const _cartUser = document.body.dataset.userEmail || '__guest__';
@@ -1975,6 +2179,12 @@ HOME_HTML = '''<!DOCTYPE html>
   {% endfor %}{% endif %}
 {% endwith %}
 
+<div class="promo-banner" id="promoBanner" style="display:none;">
+    🚚 <span>Free shipping on orders over <strong>₦50,000</strong></span>
+    &nbsp;·&nbsp; 🎉 Use code <strong>ELITE10</strong> for 10% off your first order!
+    <button class="promo-close" onclick="dismissPromo()" title="Close">×</button>
+</div>
+
 <nav>
     <a href="/store" class="nav-logo">ELITE CLOTH</a>
     <button class="hamburger" onclick="this.nextElementSibling.classList.toggle('open')" aria-label="Menu">
@@ -2169,6 +2379,15 @@ HOME_HTML = '''<!DOCTYPE html>
                     {{ emoji(p.category) }}
                 {% endif %}
                 <span class="product-category">{{ p.category }}</span>
+                {% if p.stock == 0 and p.variant_count <= 1 %}
+                <div style="position:absolute;inset:0;background:rgba(0,0,0,0.55);display:flex;align-items:center;justify-content:center;">
+                    <span style="background:#dc2626;color:white;font-size:12px;font-weight:800;padding:6px 16px;border-radius:20px;letter-spacing:1px;">OUT OF STOCK</span>
+                </div>
+                {% elif p.stock > 0 and p.stock <= 5 and p.variant_count <= 1 %}
+                <div style="position:absolute;bottom:8px;left:8px;">
+                    <span style="background:#f59e0b;color:white;font-size:10px;font-weight:800;padding:3px 10px;border-radius:20px;">Only {{ p.stock }} left!</span>
+                </div>
+                {% endif %}
             </div>
             <div class="product-info">
                 <div class="product-name">{{ p.name }}{% if p.variant_count > 1 %}<span style="font-size:11px;background:var(--gold);color:var(--black);padding:2px 8px;border-radius:20px;margin-left:6px;font-weight:700;vertical-align:middle;">{{ p.variant_count }} styles</span>{% endif %}</div>
@@ -2181,6 +2400,8 @@ HOME_HTML = '''<!DOCTYPE html>
                     <span class="product-price" data-usd="{{ p.price }}">{% if p.variant_count > 1 %}From {% endif %}${{ "%.2f"|format(p.price) }}</span>
                     {% if p.variant_count > 1 %}
                     <button class="add-to-cart" onclick="event.stopPropagation();window.location='/store/product/{{ p.id }}'" style="background:var(--black);color:var(--gold);">View Styles</button>
+                    {% elif p.stock == 0 %}
+                    <button class="add-to-cart" disabled style="opacity:0.4;cursor:not-allowed;background:#ccc;color:#666;">Out of Stock</button>
                     {% else %}
                     <button class="add-to-cart atc-btn" data-id="{{ p.id }}" data-name="{{ p.name|e }}" data-price="{{ p.price }}" data-emoji="{{ emoji(p.category) }}" onclick="event.stopPropagation();atcClick(this)">Add to Cart</button>
                     {% endif %}
@@ -2244,6 +2465,18 @@ if(wb){wb.addEventListener('mouseover',()=>wl.style.opacity='1');wb.addEventList
 </a>
 
 <script>''' + STORE_SCRIPT + '''
+
+// ── PROMO BANNER ──
+function dismissPromo() {
+    document.getElementById('promoBanner').style.display = 'none';
+    sessionStorage.setItem('elite_promo_dismissed', '1');
+}
+(function() {
+    if (!sessionStorage.getItem('elite_promo_dismissed')) {
+        const b = document.getElementById('promoBanner');
+        if (b) b.style.display = 'flex';
+    }
+})();
 
 // ── LIVE SEARCH & FILTER ──
 // ── Search Suggestions ──
@@ -2339,17 +2572,28 @@ document.addEventListener('DOMContentLoaded', () => { initWishButtons(); renderR
 
 // ── LOAD REVIEW STARS FROM LOCALSTORAGE ──
 function loadReviews() {
-    const reviews = JSON.parse(localStorage.getItem('elite_reviews') || '{}');
+    // Collect all product IDs visible on page
+    const ids = [];
     document.querySelectorAll('.stars[id^="stars-"]').forEach(el => {
-        const id = el.id.replace('stars-','');
-        if (reviews[id]) {
-            const avg = reviews[id].avg;
-            const count = reviews[id].count;
-            el.innerHTML = getStarHTML(avg);
-            const rc = document.getElementById('rc-'+id);
-            if(rc) rc.textContent = '('+count+')';
-        }
+        ids.push(el.id.replace('stars-',''));
     });
+    if (!ids.length) return;
+    fetch('/store/api/bulk-reviews?ids=' + ids.join(','))
+    .then(r => r.json())
+    .then(data => {
+        ids.forEach(id => {
+            const info = data[id];
+            const starEl = document.getElementById('stars-' + id);
+            const rcEl = document.getElementById('rc-' + id);
+            if (info && info.count > 0) {
+                if (starEl) starEl.innerHTML = getStarHTML(info.avg);
+                if (rcEl) rcEl.textContent = '(' + info.count + ')';
+            } else {
+                if (starEl) starEl.style.color = '#ddd';
+                if (rcEl) rcEl.textContent = '';
+            }
+        });
+    }).catch(() => {});
 }
 
 function getStarHTML(rating) {
@@ -2756,6 +3000,84 @@ def store_add_review(pid):
     flash('Review submitted! ⭐', 'success')
     return redirect(url_for('store_product_detail', pid=pid))
 
+@app.route('/store/api/size-stock/<int:pid>')
+def get_size_stock(pid):
+    """Return per-size stock for a product. Auto-initialises sizes if missing."""
+    SIZES = ['XS','S','M','L','XL','XXL']
+    conn = sqlite3.connect(STORE_DB)
+    c = conn.cursor()
+    # Get current product total stock as reference
+    c.execute('SELECT stock FROM products WHERE id=?', (pid,))
+    pr = c.fetchone()
+    total_stock = pr[0] if pr else 0
+    # Get existing size stocks
+    c.execute('SELECT size, stock FROM product_size_stock WHERE product_id=?', (pid,))
+    rows = c.fetchall()
+    existing = {r[0]: r[1] for r in rows}
+    # If no size stock set yet, distribute evenly from total
+    if not existing:
+        per_size = max(0, total_stock // len(SIZES))
+        remainder = total_stock - per_size * len(SIZES)
+        for i, sz in enumerate(SIZES):
+            s = per_size + (1 if i < remainder else 0)
+            try:
+                c.execute('INSERT INTO product_size_stock (product_id, size, stock) VALUES (?,?,?)', (pid, sz, s))
+            except: pass
+        conn.commit()
+        c.execute('SELECT size, stock FROM product_size_stock WHERE product_id=?', (pid,))
+        rows = c.fetchall()
+        existing = {r[0]: r[1] for r in rows}
+    conn.close()
+    result = {sz: existing.get(sz, 0) for sz in SIZES}
+    return jsonify(result)
+
+@app.route('/store/api/size-stock/<int:pid>/set', methods=['POST'])
+def set_size_stock(pid):
+    """Admin: set stock for a specific size."""
+    if not session.get('store_admin'):
+        return jsonify({'success': False})
+    data = request.get_json()
+    size = data.get('size')
+    stock = int(data.get('stock', 0))
+    conn = sqlite3.connect(STORE_DB)
+    c = conn.cursor()
+    try:
+        c.execute('INSERT INTO product_size_stock (product_id, size, stock) VALUES (?,?,?) ON CONFLICT(product_id,size) DO UPDATE SET stock=?',
+                  (pid, size, stock, stock)) if DATABASE_URL else None
+        if not DATABASE_URL:
+            c.execute('INSERT OR REPLACE INTO product_size_stock (product_id, size, stock) VALUES (?,?,?)', (pid, size, stock))
+    except Exception as e:
+        conn.close()
+        return jsonify({'success': False, 'error': str(e)})
+    # Update total product stock to sum of all sizes
+    c.execute('SELECT SUM(stock) FROM product_size_stock WHERE product_id=?', (pid,))
+    total = c.fetchone()[0] or 0
+    c.execute('UPDATE products SET stock=? WHERE id=?', (total, pid))
+    conn.commit(); conn.close()
+    return jsonify({'success': True, 'total': total})
+
+@app.route('/store/api/bulk-reviews')
+def store_bulk_reviews():
+    ids_str = request.args.get('ids', '')
+    if not ids_str:
+        return jsonify({})
+    try:
+        ids = [int(i) for i in ids_str.split(',') if i.strip().isdigit()]
+    except:
+        return jsonify({})
+    if not ids:
+        return jsonify({})
+    conn = sqlite3.connect(STORE_DB)
+    c = conn.cursor()
+    placeholders = ','.join('?' * len(ids))
+    c.execute(f'SELECT product_id, AVG(rating), COUNT(*) FROM reviews WHERE product_id IN ({placeholders}) GROUP BY product_id', ids)
+    rows = c.fetchall()
+    conn.close()
+    result = {}
+    for r in rows:
+        result[str(r[0])] = {'avg': round(r[1], 1), 'count': r[2]}
+    return jsonify(result)
+
 @app.route('/store/reviews/<int:pid>')
 def get_reviews(pid):
     conn = sqlite3.connect(STORE_DB)
@@ -2840,6 +3162,8 @@ PRODUCT_DETAIL_HTML = '''<!DOCTYPE html>
 .size-label{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.5px;margin-bottom:10px;color:#444;}
 .sizes{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:24px;}
 .size-btn{width:44px;height:44px;border:2px solid #ddd;border-radius:8px;background:white;font-size:13px;font-weight:700;cursor:pointer;transition:all 0.2s;}
+.size-btn.sold-out{background:#f5f5f5;color:#bbb;border-color:#e0e0e0;cursor:not-allowed;text-decoration:line-through;opacity:0.6;}
+@keyframes shake{0%,100%{transform:translateX(0)}20%{transform:translateX(-6px)}40%{transform:translateX(6px)}60%{transform:translateX(-4px)}80%{transform:translateX(4px)}}
 .size-btn:hover,.size-btn.active{border-color:var(--black);background:var(--black);color:white;}
 .qty-row{display:flex;align-items:center;gap:16px;margin-bottom:28px;}
 .qty-control{display:flex;align-items:center;gap:0;border:2px solid #ddd;border-radius:8px;overflow:hidden;}
@@ -2921,13 +3245,18 @@ PRODUCT_DETAIL_HTML = '''<!DOCTYPE html>
         {% endif %}
 
         <div class="detail-price" id="detailPrice" data-usd="{{ p.price }}">${{ "%.2f"|format(p.price) }}</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px;">
+            <span style="background:#dcfce7;color:#166534;font-size:11px;font-weight:700;padding:4px 12px;border-radius:20px;">🚚 Free Shipping over ₦50,000</span>
+            <span style="background:#dbeafe;color:#1e40af;font-size:11px;font-weight:700;padding:4px 12px;border-radius:20px;">↩️ Easy Returns</span>
+            <span style="background:#fef9c3;color:#854d0e;font-size:11px;font-weight:700;padding:4px 12px;border-radius:20px;">🔒 Secure Checkout</span>
+        </div>
         <div class="detail-desc">{{ p.description }}</div>
 
         {% if p.type not in ['Belts', 'Socks'] %}
-        <div class="size-label">Select Size</div>
-        <div class="sizes">
+        <div class="size-label">Select Size <span id="sizeStockNote" style="font-size:11px;color:#888;font-weight:400;margin-left:8px;"></span></div>
+        <div class="sizes" id="sizesContainer">
             {% for sz in ['XS','S','M','L','XL','XXL'] %}
-            <button class="size-btn" onclick="selectSize(this,'{{ sz }}')">{{ sz }}</button>
+            <button class="size-btn" id="sizebtn-{{ sz }}" onclick="selectSize(this,'{{ sz }}')">{{ sz }}</button>
             {% endfor %}
         </div>
         {% endif %}
@@ -3070,13 +3399,63 @@ let selectedSize = null;
 let detailQty = 1;
 
 function selectSize(btn, size) {
+    if (btn.dataset.stock === '0') {
+        showToast('⚠️ Sorry, ' + size + ' is out of stock for this style!');
+        // Shake the button
+        btn.style.animation = 'shake 0.4s ease';
+        setTimeout(() => btn.style.animation = '', 500);
+        return;
+    }
     document.querySelectorAll('.size-btn').forEach(b => b.classList.remove('active'));
     btn.classList.add('active');
     selectedSize = size;
+    const s = parseInt(btn.dataset.stock || 99);
+    const noteEl = document.getElementById('sizeStockNote');
+    if (noteEl) {
+        if (s <= 3) noteEl.textContent = '⚠️ Only ' + s + ' left in ' + size;
+        else if (s <= 8) noteEl.textContent = s + ' available in ' + size;
+        else noteEl.textContent = '';
+    }
 }
 function changeDetailQty(delta) {
-    detailQty = Math.max(1, detailQty + delta);
+    let sizeStock = null;
+    if (selectedSize) {
+        const activeBtn = document.querySelector('.size-btn.active');
+        if (activeBtn && activeBtn.dataset.stock !== undefined) {
+            sizeStock = parseInt(activeBtn.dataset.stock);
+        }
+    }
+    const newQty = detailQty + delta;
+    if (newQty < 1) { detailQty = 1; }
+    else if (sizeStock !== null && newQty > sizeStock) {
+        showToast('\u26a0\ufe0f Unavailable \u2014 only ' + sizeStock + ' available in size ' + selectedSize + ' at the moment');
+    } else {
+        detailQty = newQty;
+    }
     document.getElementById('detailQty').textContent = detailQty;
+}
+
+function loadSizeStock(pid) {
+    const container = document.getElementById('sizesContainer');
+    if (!container) return;
+    fetch('/store/api/size-stock/' + pid)
+    .then(r => r.json())
+    .then(sizeData => {
+        container.querySelectorAll('.size-btn').forEach(btn => {
+            const sz = btn.textContent.trim();
+            const stock = sizeData[sz] !== undefined ? sizeData[sz] : 99;
+            btn.dataset.stock = stock;
+            if (stock === 0) {
+                btn.classList.add('sold-out');
+                btn.title = sz + ' — Out of stock';
+            } else if (stock <= 3) {
+                btn.style.borderColor = '#f59e0b';
+                btn.title = sz + ' — Only ' + stock + ' left!';
+            } else {
+                btn.title = sz + ' — In stock (' + stock + ' available)';
+            }
+        });
+    }).catch(() => {});
 }
 function addFromDetail(btn) {
     const id    = parseInt(btn.dataset.id);
@@ -3090,6 +3469,25 @@ function addFromDetail(btn) {
         const sizeWrap = sizeBtns[0].closest('div');
         if (sizeWrap) { sizeWrap.style.outline = '2px solid #e74c3c'; sizeWrap.style.borderRadius = '8px'; setTimeout(() => { sizeWrap.style.outline = ''; }, 2000); }
         return;
+    }
+    // Stock check: validate requested qty against available size stock
+    if (selectedSize) {
+        const activeBtn = document.querySelector('.size-btn.active');
+        if (activeBtn && activeBtn.dataset.stock !== undefined) {
+            const sizeStock = parseInt(activeBtn.dataset.stock);
+            const cartKey = id + '_' + selectedSize;
+            const existing = cart.find(i => i.cartKey === cartKey);
+            const alreadyInCart = existing ? existing.qty : 0;
+            if (detailQty + alreadyInCart > sizeStock) {
+                const remaining = Math.max(0, sizeStock - alreadyInCart);
+                if (remaining === 0) {
+                    showToast('\u26a0\ufe0f Unavailable \u2014 only ' + sizeStock + ' available in size ' + selectedSize + ' and you already have them in your cart');
+                } else {
+                    showToast('\u26a0\ufe0f Unavailable \u2014 only ' + remaining + ' more available in size ' + selectedSize + ' at the moment');
+                }
+                return;
+            }
+        }
     }
     const cartKey = selectedSize ? id + '_' + selectedSize : String(id);
     const existing = cart.find(i => i.cartKey === cartKey);
@@ -3187,6 +3585,7 @@ function loadReviews(pid) {
     }).catch(()=>{});
 }
 loadReviews({{ p.id }});
+loadSizeStock({{ p.id }});
 
 // Currency conversion for detail price
 (function(){
@@ -3313,6 +3712,59 @@ def init_coupons_db():
     conn.commit()
     conn.close()
 init_coupons_db()
+
+# ── NOTIFICATION ROUTES ──
+@app.route('/store/api/notifications')
+def get_notifications():
+    if 'user' not in session:
+        return jsonify({'notifications': [], 'unread': 0})
+    conn = sqlite3.connect(STORE_DB)
+    c = conn.cursor()
+    c.execute('SELECT id, type, title, message, is_read, created_at FROM notifications WHERE user_email=? ORDER BY id DESC LIMIT 30', (session['user'],))
+    rows = c.fetchall()
+    conn.close()
+    notifs = [{'id': r[0], 'type': r[1], 'title': r[2], 'message': r[3], 'is_read': r[4], 'created_at': r[5]} for r in rows]
+    unread = sum(1 for n in notifs if not n['is_read'])
+    return jsonify({'notifications': notifs, 'unread': unread})
+
+@app.route('/store/api/notifications/read', methods=['POST'])
+def mark_notifications_read():
+    if 'user' not in session:
+        return jsonify({'success': False})
+    data = request.get_json() or {}
+    nid = data.get('id')
+    conn = sqlite3.connect(STORE_DB)
+    c = conn.cursor()
+    if nid:
+        c.execute('UPDATE notifications SET is_read=1 WHERE id=? AND user_email=?', (nid, session['user']))
+    else:
+        c.execute('UPDATE notifications SET is_read=1 WHERE user_email=?', (session['user'],))
+    conn.commit()
+    conn.close()
+    return jsonify({'success': True})
+
+@app.route('/store/api/notifications/clear', methods=['POST'])
+def clear_notifications():
+    if 'user' not in session:
+        return jsonify({'success': False})
+    conn = sqlite3.connect(STORE_DB)
+    c = conn.cursor()
+    c.execute('DELETE FROM notifications WHERE user_email=? AND is_read=1', (session['user'],))
+    conn.commit()
+    conn.close()
+    return jsonify({'success': True})
+
+@app.route('/store/admin/send-promo', methods=['POST'])
+def store_admin_send_promo():
+    if not session.get('store_admin'):
+        return jsonify({'success': False})
+    data = request.get_json()
+    title = data.get('title', '🎉 Special Offer!')
+    message = data.get('message', '')
+    if not message:
+        return jsonify({'success': False, 'error': 'No message'})
+    push_notification_all('promo', title, message)
+    return jsonify({'success': True})
 
 @app.route('/store/api/coupon', methods=['POST'])
 def apply_coupon():
@@ -3817,6 +4269,12 @@ def store_checkout():
             qty = item.get('qty', 1)
             if item_id:
                 c.execute('UPDATE products SET stock = MAX(0, stock - ?) WHERE id = ?', (qty, item_id))
+                # Also deduct from per-size stock if size is specified
+                item_size = item.get('size', '')
+                if item_size:
+                    try:
+                        c.execute('UPDATE product_size_stock SET stock = MAX(0, stock - ?) WHERE product_id=? AND size=?', (qty, item_id, item_size))
+                    except: pass
     except Exception as e:
         print(f'Stock reduction error: {e}')
     conn.commit()
@@ -3870,9 +4328,25 @@ def store_admin_order_status(oid):
     status = request.form.get('status')
     conn = sqlite3.connect(STORE_DB)
     c = conn.cursor()
+    # Get user email before updating
+    c.execute('SELECT user_email FROM orders WHERE id=?', (oid,))
+    row = c.fetchone()
     c.execute('UPDATE orders SET status = ? WHERE id = ?', (status, oid))
     conn.commit()
     conn.close()
+    # Push notification to user
+    if row:
+        user_email = row[0]
+        notif_map = {
+            'confirmed':   ('✅', 'Order Confirmed',   f'Your order #{oid} has been confirmed and is being prepared.'),
+            'processing':  ('📦', 'Order Processing',  f'Your order #{oid} is now being packed.'),
+            'shipped':     ('🚚', 'Order Shipped!',    f'Great news! Your order #{oid} is on its way to you.'),
+            'delivered':   ('🎉', 'Order Delivered!',  f'Your order #{oid} has been delivered. Enjoy your purchase!'),
+            'cancelled':   ('❌', 'Order Cancelled',   f'Your order #{oid} has been cancelled.'),
+        }
+        if status in notif_map:
+            icon, title, msg = notif_map[status]
+            push_notification(user_email, 'order', f'{icon} {title}', msg)
     flash(f'Order #{oid} updated to {status}!', 'success')
     return redirect(url_for('store_admin'))
 

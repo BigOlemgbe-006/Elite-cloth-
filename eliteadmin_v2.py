@@ -167,24 +167,6 @@ def init_extra_tables():
 
 init_extra_tables()
 
-def push_notification_all(notif_type, title, message):
-    """Broadcast a notification to all users (mirrors store app logic)."""
-    try:
-        uconn = sqlite3.connect(USERS_DB)
-        uc = uconn.cursor()
-        uc.execute('SELECT email FROM users')
-        emails = [r[0] for r in uc.fetchall()]
-        uconn.close()
-        from datetime import datetime as _dt
-        conn = sqlite3.connect(STORE_DB)
-        c = conn.cursor()
-        for email in emails:
-            c.execute('INSERT INTO notifications (user_email, type, title, message, created_at) VALUES (?,?,?,?,?)',
-                      (email, notif_type, title, message, _dt.now().strftime('%Y-%m-%d %H:%M')))
-        conn.commit(); conn.close()
-    except Exception as e:
-        print(f'push_notification_all error: {e}')
-
 def admin_required(f):
     from functools import wraps
     @wraps(f)
@@ -672,45 +654,48 @@ def admin_dashboard():
         chart_orders_data.append(row[1])
     conn_chart.close()
 
-    # Per-size stock alerts (stock <= 3) - drives BOTH tables
+    # Low stock products (total)
     conn_ls = sqlite3.connect(STORE_DB)
     cls = conn_ls.cursor()
+    cls.execute('SELECT id, name, category, stock FROM products WHERE stock <= 5 ORDER BY stock ASC LIMIT 10')
+    low_stock_items = cls.fetchall()
+
+    # Per-size stock alerts (stock <= 3)
     size_oos_items = []
     try:
-        cls.execute('''SELECT p.id, p.name, p.category, s.size, s.stock, COALESCE(p.description,'')
+        cls.execute('''SELECT p.id, p.name, p.category, s.size, s.stock, p.description
                        FROM product_size_stock s JOIN products p ON p.id = s.product_id
-                       WHERE s.stock <= 3 ORDER BY s.stock ASC, p.name ASC''')
+                       WHERE s.stock <= 3 ORDER BY s.stock ASC, p.name ASC LIMIT 50''')
         size_oos_items = cls.fetchall()
-    except:
-        pass
+    except: pass
     conn_ls.close()
 
-    def _build_size_rows(items):
-        rows = ''
-        for si in items:
-            pid2, pname2, cat2, sz2, stk2, desc2 = si[0], si[1], si[2], si[3], si[4], si[5]
-            clr = 'var(--red)' if stk2 == 0 else 'var(--gold)'
-            lbl = 'Out of Stock' if stk2 == 0 else f'Only {stk2} left'
-            bbg = 'rgba(255,71,87,0.15)' if stk2 == 0 else 'rgba(232,184,75,0.15)'
-            bclr = 'var(--red)' if stk2 == 0 else 'var(--gold)'
-            desc_html = f'<div style="font-size:10px;color:var(--gray);margin-top:2px;">{desc2}</div>' if desc2 else ''
-            safe_name = pname2.replace("'", "`")
-            rows += f'''<tr>
+    low_stock_html = ''.join(f'''<tr>
+        <td><strong>{ls[1]}</strong></td>
+        <td><span class="badge badge-{ls[2].lower()}">{ls[2]}</span></td>
+        <td style="color:{'var(--red)' if ls[3]==0 else 'var(--gold)'};font-weight:700;">{ls[3]} {"(Out)" if ls[3]==0 else "left"}</td>
+        <td><a href="/admin-panel/products" class="btn btn-ghost" style="padding:4px 8px;font-size:11px;">Restock</a></td>
+    </tr>''' for ls in low_stock_items) if low_stock_items else '<tr><td colspan="4" style="color:var(--green);text-align:center;padding:20px;">✓ All products well stocked</td></tr>'
+
+    # Build size alerts HTML
+    size_alerts_html = ''
+    for si in size_oos_items:
+        pid2, pname2, cat2, sz2, stk2 = si[0], si[1], si[2], si[3], si[4]
+        desc2 = si[5] if len(si) > 5 and si[5] else ''
+        clr = 'var(--red)' if stk2 == 0 else 'var(--gold)'
+        lbl = 'Out of Stock' if stk2 == 0 else f'Only {stk2} left'
+        bbg = 'rgba(255,71,87,0.15)' if stk2 == 0 else 'rgba(232,184,75,0.15)'
+        bclr = 'var(--red)' if stk2 == 0 else 'var(--gold)'
+        desc_html = f'<div style="font-size:10px;color:var(--gray);margin-top:2px;">{desc2}</div>' if desc2 else ''
+        size_alerts_html += f'''<tr>
         <td><strong>{pname2}</strong>{desc_html}</td>
         <td><span class="badge badge-{cat2.lower()}">{cat2}</span></td>
         <td><span style="background:{bbg};color:{bclr};padding:2px 10px;border-radius:20px;font-size:11px;font-weight:700;">{sz2}</span></td>
         <td style="color:{clr};font-weight:700;font-size:12px;">{lbl}</td>
-        <td><button class="btn btn-green" style="padding:4px 10px;font-size:11px;" onclick="openRestockModal({pid2},'{safe_name}','{sz2}',{stk2})">Restock</button></td>
+        <td><button class="btn btn-green" style="padding:4px 10px;font-size:11px;" onclick="openRestockModal({pid2},'{pname2.replace(chr(39),chr(96))}','{sz2}',{stk2})">📦 Restock</button></td>
     </tr>'''
-        return rows
-
-    _shared_rows = _build_size_rows(size_oos_items)
-    _empty = '<tr><td colspan="5" style="color:var(--green);text-align:center;padding:20px;">&#10003; All sizes well stocked</td></tr>'
-    low_stock_html = _shared_rows if _shared_rows else _empty
-    size_alerts_html = _shared_rows if _shared_rows else _empty
-
-    # Update low_stock stat card count
-    low_stock = len(size_oos_items)
+    if not size_alerts_html:
+        size_alerts_html = '<tr><td colspan="5" style="color:var(--green);text-align:center;padding:20px;">✓ All sizes well stocked</td></tr>'
 
     import json as _json
     chart_labels_json = _json.dumps(chart_labels)
@@ -773,7 +758,7 @@ def admin_dashboard():
 <div style="display:grid;grid-template-columns:1fr 1fr;gap:20px;margin-bottom:20px;">
   <div class="card">
     <div class="card-header"><div class="card-title">⚠️ Low Stock Alerts</div><a href="/admin-panel/products" class="btn btn-ghost">View All</a></div>
-    <table><thead><tr><th>Product</th><th>Category</th><th>Size</th><th>Stock</th><th>Action</th></tr></thead>
+    <table><thead><tr><th>Product</th><th>Category</th><th>Stock</th><th>Action</th></tr></thead>
     <tbody>{low_stock_html}</tbody></table>
   </div>
   <div class="card">
@@ -1575,9 +1560,6 @@ def admin_order_detail(oid):
     <div style="font-weight:700;color:var(--red);font-size:14px;">Cancelled by User</div>
     <div style="font-size:12px;color:var(--gray);text-align:center;line-height:1.6;">This order was cancelled by the customer.<br>Status cannot be changed.</div>
   </div>
-  <form method="POST" action="/admin-panel/orders/{r[0]}/delete" onsubmit="return confirm('Permanently delete Order #{r[0]}? This cannot be undone.');" style="margin-top:16px;">
-    <button type="submit" class="btn btn-danger" style="width:100%;padding:10px;font-size:13px;font-weight:700;">🗑️ Delete This Order</button>
-  </form>
 </div>'''
     else:
         status_panel = f'''
@@ -1622,25 +1604,6 @@ def admin_order_detail(oid):
   <tbody>{items_html}</tbody></table>
 </div>'''
     return page(content, 'orders', f'Order #{oid}')
-
-@app.route('/admin-panel/orders/<int:oid>/delete', methods=['POST'])
-@admin_required
-def admin_delete_order(oid):
-    conn = sqlite3.connect(STORE_DB)
-    c = conn.cursor()
-    # Only allow deleting cancelled-by-customer orders
-    c.execute("SELECT cancelled_by FROM orders WHERE id=?", (oid,))
-    row = c.fetchone()
-    if not row or row[0] != 'customer':
-        conn.close()
-        return redirect(url_for('admin_order_detail', oid=oid))
-    c.execute('DELETE FROM orders WHERE id=?', (oid,))
-    try:
-        c.execute('INSERT INTO admin_records (action, target, detail) VALUES (?,?,?)',
-                  ('delete', f'Order #{oid}', f'Deleted cancelled order #{oid} (cancelled by customer)'))
-    except: pass
-    conn.commit(); conn.close()
-    return redirect(url_for('admin_orders'))
 
 @app.route('/admin-panel/orders/<int:oid>/status', methods=['POST'])
 @admin_required
@@ -1806,9 +1769,16 @@ def admin_restock_size(pid):
         return jsonify({'success': False, 'error': 'No size provided'})
     conn = sqlite3.connect(STORE_DB)
     c = conn.cursor()
+    # Get current size stock and product description
+    c.execute('SELECT stock FROM product_size_stock WHERE product_id=? AND size=?', (pid, size))
+    existing = c.fetchone()
+    current_stock = existing[0] if existing else 0
+    new_stock = current_stock + stock
     try:
-        c.execute('INSERT OR REPLACE INTO product_size_stock (product_id, size, stock) VALUES (?,?,?)',
-                  (pid, size, stock))
+        if existing:
+            c.execute('UPDATE product_size_stock SET stock=? WHERE product_id=? AND size=?', (new_stock, pid, size))
+        else:
+            c.execute('INSERT INTO product_size_stock (product_id, size, stock) VALUES (?,?,?)', (pid, size, new_stock))
     except Exception as e:
         conn.close()
         return jsonify({'success': False, 'error': str(e)})
@@ -1816,20 +1786,38 @@ def admin_restock_size(pid):
     c.execute('SELECT SUM(stock) FROM product_size_stock WHERE product_id=?', (pid,))
     total = c.fetchone()[0] or 0
     c.execute('UPDATE products SET stock=? WHERE id=?', (total, pid))
-    # Log to records
-    c.execute('SELECT name FROM products WHERE id=?', (pid,))
-    pname = (c.fetchone() or ['Unknown'])[0]
+    # Log to records — fetch name and description
+    c.execute('SELECT name, description FROM products WHERE id=?', (pid,))
+    prod_row = c.fetchone() or ('Unknown', '')
+    pname = prod_row[0]
+    pdesc = prod_row[1] or ''
     try:
         c.execute('INSERT INTO admin_records (action, target, detail) VALUES (?,?,?)',
-                  ('restock', f'Product #{pid}', f'Restocked {pname} — Size {size} set to {stock} units'))
+                  ('restock', f'Product #{pid}', f'Restocked {pname} — {pdesc} Size {size}: {current_stock} → {new_stock} units'))
     except: pass
     conn.commit()
     conn.close()
-    # Notify all users about the restock
-    if stock > 0:
-        push_notification_all('stock', f'\U0001f3ea Back in Stock \u2014 {pname}',
-            f'{pname} (Size {size}) has been restocked with {stock} units. Grab yours before it sells out!')
-    return jsonify({'success': True, 'stock': stock, 'total': total})
+    # Push "Back in Stock" notification to all users
+    try:
+        uconn = sqlite3.connect(USERS_DB)
+        uc = uconn.cursor()
+        uc.execute('SELECT email FROM users')
+        emails = [r[0] for r in uc.fetchall()]
+        uconn.close()
+        nconn = sqlite3.connect(STORE_DB)
+        nc = nconn.cursor()
+        from datetime import datetime as _dt
+        now = _dt.now().strftime('%Y-%m-%d %H:%M')
+        desc_part = f' — {pdesc}' if pdesc else ''
+        for email in emails:
+            nc.execute("INSERT INTO notifications (user_email, type, title, message, created_at) VALUES (?,?,?,?,?)",
+                       (email, 'stock', f'📦 Back in Stock — {pname}',
+                        f'{pname}{desc_part} (Size {size}) has been restocked with {stock} units. Now {new_stock} available. Grab yours before it sells out!', now))
+        nconn.commit()
+        nconn.close()
+    except Exception as e:
+        print(f'Restock notification error: {e}')
+    return jsonify({'success': True, 'stock': new_stock, 'total': total})
 
 # ─────────────────────────────────────────
 # RECORDS (Deletion + Action Log)

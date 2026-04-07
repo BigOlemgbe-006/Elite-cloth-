@@ -1,5 +1,4 @@
 from flask import Flask, render_template_string, request, redirect, url_for, session, flash, jsonify
-import sqlite3
 import os
 import base64
 import hashlib
@@ -9,33 +8,111 @@ from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
 from datetime import datetime
 
+# ── Database: PostgreSQL on Render, SQLite locally ──
+DATABASE_URL = os.environ.get('DATABASE_URL')
+
+if DATABASE_URL:
+    import psycopg2
+    import psycopg2.extras
+
+    def _fix_sql(sql):
+        import re
+        sql = sql.replace('?', '%s')
+        sql = sql.replace('INTEGER PRIMARY KEY AUTOINCREMENT', 'SERIAL PRIMARY KEY')
+        sql = sql.replace(' AUTOINCREMENT', '')
+        sql = sql.replace('INSERT OR REPLACE INTO', 'INSERT INTO')
+        sql = sql.replace('INSERT OR IGNORE INTO', 'INSERT INTO')
+        sql = re.sub(r' DEFAULT "([^"]*)"', r" DEFAULT '\1'", sql)
+        sql = re.sub(r"datetime\('now',\s*'-(\d+) hours'\)", r"(NOW() - INTERVAL '\1 hours')::text", sql)
+        sql = re.sub(r"datetime\('now',\s*'-(\d+) days'\)", r"(NOW() - INTERVAL '\1 days')::text", sql)
+        sql = re.sub(r"datetime\('now'\)", "NOW()::text", sql)
+        return sql
+
+    class _PGConn:
+        def __init__(self):
+            self._conn = psycopg2.connect(DATABASE_URL, sslmode='require')
+            self._conn.autocommit = False
+        def cursor(self):
+            return _PGCursor(self._conn, self._conn.cursor())
+        def commit(self):
+            self._conn.commit()
+        def close(self):
+            self._conn.close()
+        def rollback(self):
+            self._conn.rollback()
+
+    class _PGCursor:
+        def __init__(self, conn, cur):
+            self._conn = conn
+            self._cur = cur
+        def execute(self, sql, params=None):
+            sql = _fix_sql(sql)
+            # Handle ALTER TABLE - ignore if column exists
+            if 'ALTER TABLE' in sql and 'ADD COLUMN' in sql:
+                try:
+                    if params: self._cur.execute(sql, params)
+                    else: self._cur.execute(sql)
+                    self._conn.commit()
+                except Exception:
+                    self._conn.rollback()
+                return
+            # Handle INSERT INTO meta with ON CONFLICT
+            if "INSERT INTO meta" in sql and "catalog_version" in sql:
+                sql = sql.replace(
+                    "INSERT INTO meta (key,value) VALUES (%s, %s)",
+                    "INSERT INTO meta (key,value) VALUES (%s, %s) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value"
+                )
+                if "ON CONFLICT" not in sql:
+                    sql += " ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value"
+            try:
+                if params: self._cur.execute(sql, params)
+                else: self._cur.execute(sql)
+            except Exception as e:
+                self._conn.rollback()
+                raise e
+        def executemany(self, sql, seq):
+            sql = _fix_sql(sql)
+            self._cur.executemany(sql, seq)
+        def fetchone(self):
+            r = self._cur.fetchone()
+            if r is None: return None
+            if isinstance(r, (list, tuple)): return tuple(r)
+            return tuple(r.values()) if hasattr(r, 'values') else tuple(r)
+        def fetchall(self):
+            rows = self._cur.fetchall()
+            result = []
+            for r in rows:
+                if isinstance(r, (list, tuple)):
+                    result.append(tuple(r))
+                elif hasattr(r, 'values'):
+                    result.append(tuple(r.values()))
+                else:
+                    result.append(tuple(r))
+            return result
+        def __iter__(self):
+            return iter(self.fetchall())
+
+    class sqlite3:
+        @staticmethod
+        def connect(db):
+            return _PGConn()
+
+    USERS_DB = 'users'
+    STORE_DB = 'store'
+
+else:
+    import sqlite3
+    USERS_DB = 'users.db'
+    STORE_DB = 'store.db'
+
 app = Flask(__name__)
 app.secret_key = 'elite-cloth-store-secret-key'
 app.config['MAX_CONTENT_LENGTH'] = 5 * 1024 * 1024
 
-USERS_DB = 'users.db'
-STORE_DB = 'store.db'
-
-# ── Currency helpers (server-side, synced via session) ──
-RATES   = {'USD':1,'NGN':1600,'GBP':0.79,'EUR':0.92,'GHS':15.5}
-SYMBOLS = {'USD':'$','NGN':'₦','GBP':'£','EUR':'€','GHS':'₵'}
-
-def get_currency():
-    return session.get('currency', 'USD')
-
-def fmt(usd):
-    cur  = get_currency()
-    rate = RATES.get(cur, 1)
-    sym  = SYMBOLS.get(cur, '$')
-    val  = usd * rate
-    if rate >= 100:
-        return sym + f'{val:,.0f}'
-    return sym + f'{val:,.2f}'
-
 # ── Email Config ──
 GMAIL_ADDRESS = 'elijaholemgbe336@gmail.com'
 GMAIL_APP_PASSWORD = 'bjlguvymhcjusyow'
-ADMIN_PASSWORD = 'Admin@1234'  # Change this to your password
+ADMIN_PASSWORD = 'Admin@1234'  
 
 def send_email(to_email, subject, body):
     try:
@@ -58,6 +135,15 @@ def init_users_db():
     conn = sqlite3.connect(USERS_DB)
     c = conn.cursor()
     c.execute('''CREATE TABLE IF NOT EXISTS users (
+        id SERIAL PRIMARY KEY,
+        name TEXT NOT NULL,
+        email TEXT UNIQUE NOT NULL,
+        password TEXT NOT NULL,
+        verified INTEGER DEFAULT 0,
+        verification_code TEXT,
+        profile_picture TEXT,
+        registered_at TEXT DEFAULT CURRENT_TIMESTAMP
+    )''' if DATABASE_URL else '''CREATE TABLE IF NOT EXISTS users (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         name TEXT NOT NULL,
         email TEXT UNIQUE NOT NULL,
@@ -77,6 +163,18 @@ def init_store_db():
     c = conn.cursor()
     c.execute('''
         CREATE TABLE IF NOT EXISTS products (
+            id SERIAL PRIMARY KEY,
+            name TEXT NOT NULL,
+            description TEXT,
+            price REAL NOT NULL,
+            category TEXT NOT NULL,
+            type TEXT NOT NULL DEFAULT 'General',
+            image TEXT,
+            stock INTEGER DEFAULT 0,
+            created_at TEXT NOT NULL
+        )
+    ''' if DATABASE_URL else '''
+        CREATE TABLE IF NOT EXISTS products (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             name TEXT NOT NULL,
             description TEXT,
@@ -88,12 +186,17 @@ def init_store_db():
             created_at TEXT NOT NULL
         )
     ''')
-    # Add type column if it doesn't exist (for existing databases)
-    try:
-        c.execute('ALTER TABLE products ADD COLUMN type TEXT NOT NULL DEFAULT "General"')
-    except:
-        pass
+    conn.commit()
     c.execute('''
+        CREATE TABLE IF NOT EXISTS orders (
+            id SERIAL PRIMARY KEY,
+            user_email TEXT NOT NULL,
+            items TEXT NOT NULL,
+            total REAL NOT NULL,
+            status TEXT DEFAULT 'pending',
+            created_at TEXT NOT NULL
+        )
+    ''' if DATABASE_URL else '''
         CREATE TABLE IF NOT EXISTS orders (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             user_email TEXT NOT NULL,
@@ -104,6 +207,13 @@ def init_store_db():
         )
     ''')
     c.execute("""CREATE TABLE IF NOT EXISTS reviews (
+        id SERIAL PRIMARY KEY,
+        product_id INTEGER NOT NULL,
+        user_email TEXT NOT NULL,
+        rating INTEGER NOT NULL,
+        comment TEXT,
+        created_at TEXT DEFAULT CURRENT_TIMESTAMP
+    )""" if DATABASE_URL else """CREATE TABLE IF NOT EXISTS reviews (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         product_id INTEGER NOT NULL,
         user_email TEXT NOT NULL,
@@ -112,6 +222,12 @@ def init_store_db():
         created_at TEXT DEFAULT CURRENT_TIMESTAMP
     )""")
     c.execute("""CREATE TABLE IF NOT EXISTS wishlist (
+        id SERIAL PRIMARY KEY,
+        user_email TEXT NOT NULL,
+        product_id INTEGER NOT NULL,
+        added_at TEXT DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE(user_email, product_id)
+    )""" if DATABASE_URL else """CREATE TABLE IF NOT EXISTS wishlist (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         user_email TEXT NOT NULL,
         product_id INTEGER NOT NULL,
@@ -411,11 +527,17 @@ def migrate_reseed_products():
     now = _dt.now().strftime('%Y-%m-%d')
     c.executemany('INSERT INTO products (name, description, price, category, type, image, stock, created_at) VALUES (?,?,?,?,?,?,?,?)',
                   [(s[0],s[1],s[2],s[3],s[4],s[5],s[6],now) for s in NEW_CATALOG])
-    c.execute("INSERT OR REPLACE INTO meta (key,value) VALUES ('catalog_version',?)", (CATALOG_VERSION,))
+    if DATABASE_URL:
+        c.execute("INSERT INTO meta (key,value) VALUES ('catalog_version',%s) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value", (CATALOG_VERSION,))
+    else:
+        c.execute("INSERT OR REPLACE INTO meta (key,value) VALUES ('catalog_version',?)", (CATALOG_VERSION,))
     conn.commit()
     conn.close()
 
-migrate_reseed_products()
+try:
+    migrate_reseed_products()
+except Exception as e:
+    print(f"Skipped migrate_reseed_products(): {e}")
 
 def cleanup_wishlist_duplicates():
     """Remove duplicate wishlist entries keeping only the latest per user+product."""
@@ -430,7 +552,10 @@ def cleanup_wishlist_duplicates():
         pass
     conn.close()
 
-cleanup_wishlist_duplicates()
+try:
+    cleanup_wishlist_duplicates()
+except Exception as e:
+    print(f"Skipped cleanup_wishlist_duplicates(): {e}")
 
 def patch_floral_tubes_image():
     """Set correct Unsplash image for Floral Tubes products."""
@@ -441,7 +566,10 @@ def patch_floral_tubes_image():
     conn.commit()
     conn.close()
 
-patch_floral_tubes_image()
+try:
+    patch_floral_tubes_image()
+except Exception as e:
+    print(f"Skipped patch_floral_tubes_image(): {e}")
 
 def patch_wrong_images():
     """Directly fix known wrong product images in the DB."""
@@ -463,7 +591,10 @@ def patch_wrong_images():
     conn.commit()
     conn.close()
 
-patch_wrong_images()
+try:
+    patch_wrong_images()
+except Exception as e:
+    print(f"Skipped patch_wrong_images(): {e}")
 
 def get_user(email):
     conn = sqlite3.connect(USERS_DB)
@@ -614,12 +745,35 @@ nav {
     position: relative;
     overflow: hidden;
 }
+.hero-clothes-bg {
+    position: absolute; inset: 0;
+    display: flex; pointer-events: none;
+}
+.hero-clothes-col {
+    flex: 1; display: flex; flex-direction: column;
+    align-items: center; gap: 14px;
+}
+.hero-clothes-col:nth-child(1){animation:hcSway 9s ease-in-out infinite;margin-top:-40px}
+.hero-clothes-col:nth-child(2){animation:hcSway 11s ease-in-out infinite;animation-delay:-3s;margin-top:-80px}
+.hero-clothes-col:nth-child(3){animation:hcSway 8s ease-in-out infinite;animation-delay:-5s;margin-top:-20px}
+.hero-clothes-col:nth-child(4){animation:hcSway 10s ease-in-out infinite;animation-delay:-1.5s;margin-top:-60px}
+.hero-clothes-col:nth-child(5){animation:hcSway 12s ease-in-out infinite;animation-delay:-7s;margin-top:-30px}
+.hero-clothes-col:nth-child(6){animation:hcSway 9.5s ease-in-out infinite;animation-delay:-4s;margin-top:-70px}
+.hero-clothes-col:nth-child(7){animation:hcSway 7.5s ease-in-out infinite;animation-delay:-2s;margin-top:-50px}
+@keyframes hcSway{0%,100%{transform:translateY(0)}50%{transform:translateY(-28px)}}
+.hero-cloth-img {
+    width: 90px; height: 110px;
+    object-fit: cover;
+    border-radius: 8px;
+    opacity: 0.28;
+    filter: brightness(0.7) saturate(0.8);
+}
 .hero::before {
     content: '';
-    position: absolute; inset: 0;
-    background: radial-gradient(ellipse at center, #1a1500 0%, var(--black) 70%);
+    position: absolute; inset: 0; z-index: 1;
+    background: radial-gradient(ellipse 60% 70% at 50% 50%, rgba(10,10,10,0.4) 10%, rgba(10,10,10,0.97) 100%);
 }
-.hero-content { position: relative; z-index: 1; }
+.hero-content { position: relative; z-index: 2; }
 .hero h1 {
     font-family: 'Playfair Display', serif;
     font-size: clamp(48px, 8vw, 96px);
@@ -881,6 +1035,76 @@ tr:hover td { background: #fafafa; }
     outline: none; transition: border-color 0.2s;
 }
 .form-group input:focus, .form-group select:focus, .form-group textarea:focus { border-color: var(--gold); }
+
+/* ── MOBILE RESPONSIVE ── */
+.hamburger { display:none; flex-direction:column; gap:5px; background:none; border:none; cursor:pointer; padding:4px; }
+.hamburger span { display:block; width:24px; height:2px; background:var(--gold); border-radius:2px; transition:all 0.3s; }
+
+@media (max-width: 768px) {
+    nav { padding: 0 16px; position: relative; }
+    .nav-links {
+        display: none; flex-direction: column; gap: 0;
+        position: fixed; top: 70px; left: 0; right: 0;
+        background: var(--black); border-top: 1px solid #222;
+        z-index: 999; padding: 8px 0;
+        max-height: calc(100vh - 70px); overflow-y: auto;
+    }
+    .nav-links.open { display: flex; }
+    .nav-links a { padding: 12px 20px; font-size: 15px; border-bottom: 1px solid #1a1a1a; }
+    .hamburger { display: flex; }
+    .cart-btn { padding: 7px 12px; font-size: 12px; }
+
+    .hero { padding: 60px 16px; }
+    .hero h1 { font-size: 48px; }
+
+    .categories { padding: 40px 16px; }
+    .cat-grid { grid-template-columns: repeat(3, 1fr); gap: 10px; }
+    .cat-card { padding: 20px 8px; }
+    .cat-card .icon { font-size: 28px; margin-bottom: 6px; }
+    .cat-card h3 { font-size: 13px; }
+    .cat-card p { display: none; }
+
+    .products-section { padding-top: 16px; padding-left: 8px; padding-right: 8px; padding-bottom: 32px; }
+    .products-grid { grid-template-columns: repeat(4, 1fr); gap: 6px; }
+    .product-img { height: 100px; font-size: 28px; }
+    .product-info { padding: 5px 6px; }
+    .product-name { font-size: 10px; margin-bottom: 2px; }
+    .product-desc { display: none; }
+    .product-price { font-size: 11px; }
+    .add-to-cart { padding: 4px 5px; font-size: 9px; width: 100%; margin-top: 3px; }
+    .product-footer { flex-direction: column; align-items: flex-start; gap: 3px; }
+    .wish-btn { width: 22px; height: 22px; font-size: 10px; top: 4px; right: 4px; }
+
+    .search-filter-bar {
+        padding: 8px 10px; gap: 6px;
+        position: sticky; top: 70px; z-index: 89;
+        flex-wrap: nowrap; overflow-x: auto;
+        background: white; border-bottom: 1px solid #eee;
+        box-shadow: 0 2px 8px rgba(0,0,0,0.08);
+        transition: transform 0.3s ease;
+    }
+    .search-filter-bar.hide-bar { transform: translateY(-100%); }
+    .sfb-input { min-width: 120px; font-size: 11px; padding: 7px 10px 7px 28px; }
+    .sfb-select { min-width: 90px; font-size: 10px; padding: 7px 8px; flex-shrink: 0; }
+    .results-count { padding: 0 8px 8px; }
+
+    .cart-sidebar { width: 100%; right: -100%; }
+
+    .admin-wrap { padding: 0 12px; }
+    .form-row { grid-template-columns: 1fr; }
+    .admin-grid { grid-template-columns: repeat(2, 1fr); }
+    table { font-size: 12px; }
+    th, td { padding: 8px 10px; }
+
+    .recently-viewed { padding: 24px 16px; }
+    footer { padding: 24px 16px; }
+    .wa-btn { bottom: 16px; right: 16px; width: 48px; height: 48px; font-size: 22px; }
+}
+
+@media (max-width: 400px) {
+    .products-grid { grid-template-columns: repeat(2, 1fr); gap: 6px; }
+    .hero h1 { font-size: 36px; }
+}
 '''
 
 STORE_SCRIPT = '''
@@ -1595,7 +1819,21 @@ SUBCATEGORY_HTML = '''<!DOCTYPE html>
     </div>
 </div>
 
-<script>''' + STORE_SCRIPT + '''</script>
+<script>''' + STORE_SCRIPT + '''
+
+// Smart scroll - hide search bar on scroll down, show on scroll up
+(function(){
+  var bar = document.querySelector('.search-filter-bar');
+  if(!bar) return;
+  var lastY = 0;
+  window.addEventListener('scroll', function(){
+    var y = window.scrollY;
+    if(y > lastY && y > 100){ bar.classList.add('hide-bar'); }
+    else { bar.classList.remove('hide-bar'); }
+    lastY = y;
+  }, {passive:true});
+})();
+</script>
 </body></html>'''
 
 TYPE_PRODUCTS_HTML = '''<!DOCTYPE html>
@@ -1739,6 +1977,9 @@ HOME_HTML = '''<!DOCTYPE html>
 
 <nav>
     <a href="/store" class="nav-logo">ELITE CLOTH</a>
+    <button class="hamburger" onclick="this.nextElementSibling.classList.toggle('open')" aria-label="Menu">
+        <span></span><span></span><span></span>
+    </button>
     <div class="nav-links">
         <a href="/store" class="active">Home</a>
         <a href="/store/browse/Men">Men</a>
@@ -1761,6 +2002,7 @@ HOME_HTML = '''<!DOCTYPE html>
 </nav>
 
 <div class="hero">
+    <div class="hero-clothes-bg" id="heroClothsBg"></div>
     <div class="hero-content">
         <h1>ELITE<br><span>CLOTH</span><br>STORE</h1>
         <p>Premium Fashion for Everyone</p>
@@ -1770,6 +2012,51 @@ HOME_HTML = '''<!DOCTYPE html>
         </div>
     </div>
 </div>
+<script>
+(function(){
+  var imgs=[
+    'https://images.unsplash.com/photo-1521572163474-6864f9cf17ab?w=200&q=70',
+    'https://images.unsplash.com/photo-1544022613-e87ca75a784a?w=200&q=70',
+    'https://images.unsplash.com/photo-1591047139829-d91aecb6caea?w=200&q=70',
+    'https://images.unsplash.com/photo-1624378439575-d8705ad7ae80?w=200&q=70',
+    'https://images.unsplash.com/photo-1583496661160-fb5218afa9a0?w=200&q=70',
+    'https://images.unsplash.com/photo-1485462537746-965f33f52f7d?w=200&q=70',
+    'https://images.unsplash.com/photo-1596755094514-f87e34085b2c?w=200&q=70',
+    'https://images.unsplash.com/photo-1620799140408-edc6dcb6d633?w=200&q=70',
+    'https://images.unsplash.com/photo-1473966968600-fa801b869a1a?w=200&q=70',
+    'https://images.unsplash.com/photo-1551488831-00ddcb6c6bd3?w=200&q=70',
+    'https://images.unsplash.com/photo-1503342217505-b0a15ec3261c?w=200&q=70',
+    'https://images.unsplash.com/photo-1523381210434-271e8be1f52b?w=200&q=70',
+    'https://images.unsplash.com/photo-1577900232427-18219b9166a0?w=200&q=70',
+    'https://images.unsplash.com/photo-1554568218-0f1715e72254?w=200&q=70',
+    'https://images.unsplash.com/photo-1516762689617-e1cffcef479d?w=200&q=70',
+    'https://images.unsplash.com/photo-1594938298603-c8148c4b4f8e?w=200&q=70',
+    'https://images.unsplash.com/photo-1552902865-b72c031ac5ea?w=200&q=70',
+    'https://images.unsplash.com/photo-1583743814966-8936f5b7be1a?w=200&q=70',
+    'https://images.unsplash.com/photo-1503344423814-d5e0983a95a5?w=200&q=70',
+    'https://images.unsplash.com/photo-1576566588028-4147f3842f27?w=200&q=70',
+  ];
+  function shuffle(a){for(var i=a.length-1;i>0;i--){var j=Math.floor(Math.random()*(i+1));var t=a[i];a[i]=a[j];a[j]=t;}return a;}
+  var stage=document.getElementById('heroClothsBg');
+  if(!stage) return;
+  var pool=shuffle(imgs.slice());
+  var idx=0;
+  for(var i=0;i<7;i++){
+    var col=document.createElement('div');
+    col.className='hero-clothes-col';
+    var n=5+Math.floor(Math.random()*3);
+    for(var j=0;j<n;j++){
+      var im=document.createElement('img');
+      im.className='hero-cloth-img';
+      im.src=pool[idx % pool.length];
+      im.alt='';
+      idx++;
+      col.appendChild(im);
+    }
+    stage.appendChild(col);
+  }
+})();
+</script>
 
 <div class="categories">
     <h2 class="section-title">Shop by <span>Category</span></h2>
@@ -1884,15 +2171,19 @@ HOME_HTML = '''<!DOCTYPE html>
                 <span class="product-category">{{ p.category }}</span>
             </div>
             <div class="product-info">
-                <div class="product-name">{{ p.name }}</div>
+                <div class="product-name">{{ p.name }}{% if p.variant_count > 1 %}<span style="font-size:11px;background:var(--gold);color:var(--black);padding:2px 8px;border-radius:20px;margin-left:6px;font-weight:700;vertical-align:middle;">{{ p.variant_count }} styles</span>{% endif %}</div>
                 <div style="display:flex;align-items:center;gap:4px;margin-bottom:6px;">
                     <span class="stars" id="stars-{{ p.id }}">★★★★☆</span>
                     <span class="review-count" id="rc-{{ p.id }}"></span>
                 </div>
                 <div class="product-desc">{{ p.description }}</div>
                 <div class="product-footer">
-                    <span class="product-price" data-usd="{{ p.price }}">${{ "%.2f"|format(p.price) }}</span>
+                    <span class="product-price" data-usd="{{ p.price }}">{% if p.variant_count > 1 %}From {% endif %}${{ "%.2f"|format(p.price) }}</span>
+                    {% if p.variant_count > 1 %}
+                    <button class="add-to-cart" onclick="event.stopPropagation();window.location='/store/product/{{ p.id }}'" style="background:var(--black);color:var(--gold);">View Styles</button>
+                    {% else %}
                     <button class="add-to-cart atc-btn" data-id="{{ p.id }}" data-name="{{ p.name|e }}" data-price="{{ p.price }}" data-emoji="{{ emoji(p.category) }}" onclick="event.stopPropagation();atcClick(this)">Add to Cart</button>
+                    {% endif %}
                 </div>
             </div>
         </div>
@@ -2216,17 +2507,15 @@ WISHLIST_HTML = '''<!DOCTYPE html>
   </div>
 </div>
 <script>''' + STORE_SCRIPT + '''
-// Sync localStorage currency to session, then update prices
 (function(){
   const saved = JSON.parse(localStorage.getItem('elite_settings')||'{}');
   const cur = saved.currency || 'USD';
   const RATES={USD:1,NGN:1600,GBP:0.79,EUR:0.92,GHS:15.5};
   const SYMBOLS={USD:'$',NGN:'₦',GBP:'£',EUR:'€',GHS:'₵'};
-  fetch('/store/api/set-currency',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({currency:cur})});
+  const rate = RATES[cur]||1, sym = SYMBOLS[cur]||'$';
   document.querySelectorAll('[data-usd]').forEach(el=>{
     const usd = parseFloat(el.dataset.usd);
-    const rate = RATES[cur]||1, sym = SYMBOLS[cur]||'$';
-    el.textContent = rate>=100 ? sym+Math.round(usd*rate).toLocaleString() : sym+(usd*rate).toFixed(2);
+    if(!isNaN(usd)) el.textContent = rate>=100 ? sym+Math.round(usd*rate).toLocaleString() : sym+(usd*rate).toFixed(2);
   });
 })();
 function removeWish(pid, btn) {
@@ -2335,14 +2624,14 @@ TRACKING_HTML = '''<!DOCTYPE html>
       <!-- Items -->
       <div class="items-list">
         <div class="lbl">Items in this order</div>
-        {% for item in order.items %}
+        {% for item in order.order_items %}
         <div class="order-item-row">
           <span>{{item.name}} × {{item.qty}}</span>
-          <span style="font-weight:700;color:var(--gold);" data-usd="{{item.price * item.qty}}">${{"%.2f"|format(item.price * item.qty)}}</span>
+          <span style="font-weight:700;color:var(--gold);">${{"%.2f"|format(item.price * item.qty)}}</span>
         </div>
         {% endfor %}
         <div style="border-top:1px solid #ddd;margin-top:10px;padding-top:10px;display:flex;justify-content:space-between;font-weight:700;">
-          <span>Total</span><span style="color:var(--gold);" data-usd="{{order.total}}">${{"%.2f"|format(order.total)}}</span>
+          <span>Total</span><span style="color:var(--gold);">${{"%.2f"|format(order.total)}}</span>
         </div>
       </div>
       <div style="margin-top:16px;font-size:12px;color:var(--gray);text-align:center;">Ordered on {{order.created_at}}</div>
@@ -2357,19 +2646,6 @@ TRACKING_HTML = '''<!DOCTYPE html>
   const idx = steps.indexOf(status);
   const pct = idx <= 0 ? 0 : (idx / 3) * 80;
   document.getElementById('progressFill').style.width = pct + '%';
-  // Sync currency from localStorage
-  (function(){
-    const saved = JSON.parse(localStorage.getItem('elite_settings')||'{}');
-    const cur = saved.currency || 'USD';
-    const RATES={USD:1,NGN:1600,GBP:0.79,EUR:0.92,GHS:15.5};
-    const SYMBOLS={USD:'$',NGN:'₦',GBP:'£',EUR:'€',GHS:'₵'};
-    fetch('/store/api/set-currency',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({currency:cur})});
-    document.querySelectorAll('[data-usd]').forEach(el=>{
-      const usd = parseFloat(el.dataset.usd);
-      const rate = RATES[cur]||1, sym = SYMBOLS[cur]||'$';
-      el.textContent = rate>=100 ? sym+Math.round(usd*rate).toLocaleString() : sym+(usd*rate).toFixed(2);
-    });
-  })();
 </script>
 </body></html>'''
 
@@ -2394,7 +2670,7 @@ def toggle_wishlist(pid):
     conn = sqlite3.connect(STORE_DB)
     c = conn.cursor()
     try:
-        c.execute('CREATE TABLE IF NOT EXISTS wishlist (id INTEGER PRIMARY KEY AUTOINCREMENT, user_email TEXT, product_id INTEGER, added_at TEXT, UNIQUE(user_email, product_id))')
+        c.execute('CREATE TABLE IF NOT EXISTS wishlist (id SERIAL PRIMARY KEY, user_email TEXT, product_id INTEGER, added_at TEXT, UNIQUE(user_email, product_id))' if DATABASE_URL else 'CREATE TABLE IF NOT EXISTS wishlist (id INTEGER PRIMARY KEY AUTOINCREMENT, user_email TEXT, product_id INTEGER, added_at TEXT, UNIQUE(user_email, product_id))')
         c.execute('INSERT INTO wishlist (user_email, product_id, added_at) VALUES (?,?,?)',
                   (session['user'], pid, datetime.now().strftime('%Y-%m-%d %H:%M')))
         conn.commit()
@@ -2463,7 +2739,7 @@ def store_add_review(pid):
     conn = sqlite3.connect(STORE_DB)
     c = conn.cursor()
     try:
-        c.execute('CREATE TABLE IF NOT EXISTS reviews (id INTEGER PRIMARY KEY AUTOINCREMENT, product_id INTEGER, user_email TEXT, rating INTEGER, comment TEXT, created_at TEXT)')
+        c.execute('CREATE TABLE IF NOT EXISTS reviews (id SERIAL PRIMARY KEY, product_id INTEGER, user_email TEXT, rating INTEGER, comment TEXT, created_at TEXT)' if DATABASE_URL else 'CREATE TABLE IF NOT EXISTS reviews (id INTEGER PRIMARY KEY AUTOINCREMENT, product_id INTEGER, user_email TEXT, rating INTEGER, comment TEXT, created_at TEXT)')
         # One review per user per product
         c.execute('SELECT id FROM reviews WHERE user_email=? AND product_id=?', (session['user'], pid))
         if c.fetchone():
@@ -2510,15 +2786,9 @@ def store_track_order(oid):
         flash('Order not found.', 'error')
         return redirect(url_for('store_orders'))
     import json as _j
-    try:
-        items = _j.loads(r[1])
-        if isinstance(items, str):
-            items = _j.loads(items)
-        if not isinstance(items, list):
-            items = []
-    except:
-        items = []
-    order = {'id': r[0], 'items': items, 'total': r[2], 'status': r[3], 'created_at': r[4]}
+    try: items = _j.loads(r[1])
+    except: items = []
+    order = {'id': r[0], 'order_items': items, 'total': r[2], 'status': r[3], 'created_at': r[4]}
     return render_template_string(TRACKING_HTML, order=order)
 
 
@@ -3268,11 +3538,10 @@ def store_home():
         products.sort(key=lambda p: p['name'])
     # Group same-name products into one card
     products = group_products(products)
-    # New arrivals = last 8 unique grouped products
+    # New arrivals = products added in the last 24 hours (max 8 grouped cards)
     conn = sqlite3.connect(STORE_DB)
     c = conn.cursor()
-    # Fetch enough rows to get 8 unique grouped cards
-    c.execute('SELECT * FROM products ORDER BY id DESC LIMIT 64')
+    c.execute("SELECT * FROM products WHERE created_at >= datetime('now', '-24 hours') ORDER BY id DESC LIMIT 64")
     rows = c.fetchall()
     conn.close()
     raw_arrivals = []
@@ -3479,6 +3748,45 @@ def store_orders():
         })
     return render_template_string(ORDERS_HTML, orders=orders)
 
+@app.route('/store/orders/<int:oid>/cancel', methods=['POST'])
+def store_cancel_order(oid):
+    if 'user' not in session:
+        return jsonify({'success': False, 'message': 'Login required'})
+    conn = sqlite3.connect(STORE_DB)
+    c = conn.cursor()
+    # Only allow cancel if order belongs to user and status is confirmed or processing
+    c.execute('SELECT status, items FROM orders WHERE id=? AND user_email=?', (oid, session['user']))
+    row = c.fetchone()
+    if not row:
+        conn.close()
+        return jsonify({'success': False, 'message': 'Order not found.'})
+    status, items_json = row
+    if status in ('shipped', 'delivered', 'cancelled'):
+        conn.close()
+        return jsonify({'success': False, 'message': f'This order cannot be cancelled because it is already {status}.'})
+    # Cancel the order — mark as cancelled by customer so admin cannot override
+    try:
+        c.execute('ALTER TABLE orders ADD COLUMN cancelled_by TEXT DEFAULT ""')
+        conn.commit()
+    except: pass
+    c.execute("UPDATE orders SET status='cancelled', cancelled_by='customer' WHERE id=?", (oid,))
+    # Restore stock for each item
+    try:
+        import json as _j
+        items_list = _j.loads(items_json)
+        if isinstance(items_list, str):
+            items_list = _j.loads(items_list)
+        for item in items_list:
+            item_id = item.get('id')
+            qty = item.get('qty', 1)
+            if item_id:
+                c.execute('UPDATE products SET stock = stock + ? WHERE id = ?', (qty, item_id))
+    except Exception as e:
+        print(f'Stock restore error: {e}')
+    conn.commit()
+    conn.close()
+    return jsonify({'success': True})
+
 @app.route('/store/checkout', methods=['POST'])
 def store_checkout():
     if 'user' not in session:
@@ -3489,27 +3797,11 @@ def store_checkout():
     payment_method = METHOD_NAMES.get(raw_method.lower(), raw_method.title())
     conn = sqlite3.connect(STORE_DB)
     c = conn.cursor()
-    # ── Stock validation ──
     try:
-        import json as _js
-        items_list = _js.loads(data['items'])
-        if isinstance(items_list, str):
-            items_list = _js.loads(items_list)
-        for item in items_list:
-            item_id = item.get('id')
-            qty = item.get('qty', 1)
-            if item_id:
-                c.execute('SELECT stock, name FROM products WHERE id = ?', (item_id,))
-                row = c.fetchone()
-                if row:
-                    current_stock, name = row
-                    if qty > current_stock:
-                        conn.close()
-                        return jsonify({'success': False, 'message': f'Maximum stock exceeded for "{name}". Only {current_stock} left in stock.'})
-    except Exception as e:
-        print(f'Stock validation error: {e}')
-    try:
-        c.execute('ALTER TABLE orders ADD COLUMN payment_method TEXT DEFAULT ""')
+        if DATABASE_URL:
+            c.execute('ALTER TABLE orders ADD COLUMN IF NOT EXISTS payment_method TEXT DEFAULT \'\'')
+        else:
+            c.execute('ALTER TABLE orders ADD COLUMN payment_method TEXT DEFAULT ""')
         conn.commit()
     except: pass
     c.execute('INSERT INTO orders (user_email, items, total, status, payment_method, created_at) VALUES (?,?,?,?,?,?)',
@@ -3673,7 +3965,7 @@ ORDERS_HTML = '''<!DOCTYPE html>
     <p style="color:var(--gray);margin-bottom:32px;">Track and manage your purchases</p>
     {% if orders %}
         {% for o in orders %}
-        <div class="order-card">
+        <div class="order-card" id="order-card-{{ o.id }}">
             <div class="order-header">
                 <span class="order-header-id">Order #{{ o.id }}</span>
                 <span class="order-header-date">📅 {{ o.created_at }}</span>
@@ -3712,6 +4004,9 @@ ORDERS_HTML = '''<!DOCTYPE html>
                 <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
                     <span style="font-size:12px;color:var(--gray);">Payment: <strong>{{ o.payment_method or 'Card' }}</strong></span>
                     <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                        {% if o.status not in ('shipped','delivered','cancelled') %}
+                        <button data-cancel-btn onclick="confirmCancel({{ o.id }})" style="padding:10px 18px;background:#fee2e2;color:#dc2626;border:1.5px solid #fca5a5;border-radius:4px;font-size:13px;font-weight:700;cursor:pointer;font-family:inherit;">❌ Cancel Order</button>
+                        {% endif %}
                         <a href="/store/orders/{{ o.id }}/track" style="padding:10px 20px;background:var(--black);color:var(--gold);border-radius:4px;font-size:13px;font-weight:700;display:inline-block;text-decoration:none;">📍 Track Order</a>
                         <a href="/store" class="btn-gold" style="padding:10px 24px;border-radius:4px;font-size:13px;font-weight:700;display:inline-block;">🛍️ Shop Again</a>
                     </div>
@@ -3728,17 +4023,126 @@ ORDERS_HTML = '''<!DOCTYPE html>
     </div>
     {% endif %}
 </div>
+
+<!-- Cancel Confirmation Modal -->
+<div id="cancelModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.6);z-index:999;align-items:center;justify-content:center;padding:20px;">
+  <div style="background:white;border-radius:16px;padding:36px 28px;max-width:380px;width:100%;text-align:center;box-shadow:0 20px 60px rgba(0,0,0,0.3);">
+    <!-- Confirm state -->
+    <div id="cancelConfirmState">
+      <div style="font-size:48px;margin-bottom:12px;">⚠️</div>
+      <div style="font-family:'Playfair Display',serif;font-size:20px;font-weight:700;margin-bottom:8px;">Cancel Order?</div>
+      <div style="font-size:14px;color:#888;margin-bottom:24px;line-height:1.6;">Are you sure you want to cancel this order? This action cannot be undone. Your items will be restocked.</div>
+      <div style="display:flex;gap:10px;">
+        <button onclick="closeCancelModal()" style="flex:1;padding:13px;background:#f5f5f5;color:#333;border:none;border-radius:8px;font-size:14px;font-weight:600;cursor:pointer;font-family:inherit;">Keep Order</button>
+        <button id="confirmCancelBtn" onclick="doCancel()" style="flex:1;padding:13px;background:#dc2626;color:white;border:none;border-radius:8px;font-size:14px;font-weight:700;cursor:pointer;font-family:inherit;">Yes, Cancel</button>
+      </div>
+    </div>
+    <!-- Processing state -->
+    <div id="cancelProcessingState" style="display:none;">
+      <div style="font-size:48px;margin-bottom:16px;">⏳</div>
+      <div style="font-family:'Playfair Display',serif;font-size:20px;font-weight:700;margin-bottom:8px;">Processing Cancellation</div>
+      <div style="font-size:14px;color:#888;margin-bottom:20px;line-height:1.6;">Please wait, this may take up to 2 minutes...</div>
+      <div style="background:#f5f5f5;border-radius:8px;height:6px;overflow:hidden;">
+        <div id="cancelProgressBar" style="height:100%;background:#dc2626;width:0%;transition:width 0.5s ease;border-radius:8px;"></div>
+      </div>
+      <div style="font-size:12px;color:#aaa;margin-top:10px;">Do not close this page</div>
+    </div>
+  </div>
+</div>
+
 <script>
+let _cancelOid = null;
+function confirmCancel(oid) {
+  _cancelOid = oid;
+  const m = document.getElementById('cancelModal');
+  m.style.display = 'flex';
+}
+function closeCancelModal() {
+  document.getElementById('cancelModal').style.display = 'none';
+  _cancelOid = null;
+}
+function doCancel() {
+  if (!_cancelOid) return;
+  // Switch to processing state
+  document.getElementById('cancelConfirmState').style.display = 'none';
+  document.getElementById('cancelProcessingState').style.display = 'block';
+  // Animate progress bar over ~10 seconds (actual cancel is instant, but show UX)
+  let progress = 0;
+  const bar = document.getElementById('cancelProgressBar');
+  const interval = setInterval(() => {
+    progress += Math.random() * 8 + 2;
+    if (progress > 90) progress = 90;
+    bar.style.width = progress + '%';
+  }, 400);
+  // Show loading banner on the order card immediately
+  const card = document.getElementById('order-card-' + _cancelOid);
+  let loadingBanner = null;
+  if (card) {
+    const body = card.querySelector('.order-body');
+    if (body) {
+      loadingBanner = document.createElement('div');
+      loadingBanner.id = 'loading-banner-' + _cancelOid;
+      loadingBanner.style.cssText = 'background:#fef9c3;border:1.5px solid #fcd34d;border-radius:8px;padding:12px 16px;margin-bottom:16px;color:#854d0e;font-size:13px;font-weight:600;display:flex;align-items:center;gap:8px;';
+      loadingBanner.innerHTML = '<span style="font-size:18px;">⏳</span> Cancellation in progress... please wait up to 2 minutes.';
+      body.insertBefore(loadingBanner, body.firstChild);
+    }
+  }
+  fetch('/store/orders/' + _cancelOid + '/cancel', { method: 'POST' })
+    .then(r => r.json()).then(d => {
+      clearInterval(interval);
+      bar.style.width = '100%';
+      setTimeout(() => {
+        document.getElementById('cancelModal').style.display = 'none';
+        // Reset modal states for next use
+        document.getElementById('cancelConfirmState').style.display = 'block';
+        document.getElementById('cancelProcessingState').style.display = 'none';
+        bar.style.width = '0%';
+        if (d.success) {
+          // Remove loading banner, add cancelled banner
+          if (card) {
+            if (loadingBanner) loadingBanner.remove();
+            const cancelBtn = card.querySelector('[data-cancel-btn]');
+            if (cancelBtn) cancelBtn.remove();
+            const body = card.querySelector('.order-body');
+            if (body && !body.querySelector('.cancelled-banner')) {
+              const banner = document.createElement('div');
+              banner.className = 'cancelled-banner';
+              banner.style.cssText = 'background:#fee2e2;border-radius:8px;padding:12px 16px;margin-bottom:16px;color:#dc2626;font-size:13px;font-weight:600;';
+              banner.textContent = '❌ This order was cancelled';
+              body.insertBefore(banner, body.firstChild);
+            }
+          }
+          showToast('Order #' + _cancelOid + ' has been cancelled.');
+        } else {
+          if (loadingBanner) loadingBanner.remove();
+          showToast('❌ ' + (d.message || 'Could not cancel order.'));
+        }
+        _cancelOid = null;
+      }, 600);
+    }).catch(() => {
+      clearInterval(interval);
+      document.getElementById('cancelModal').style.display = 'none';
+      document.getElementById('cancelConfirmState').style.display = 'block';
+      document.getElementById('cancelProcessingState').style.display = 'none';
+      bar.style.width = '0%';
+      if (loadingBanner) loadingBanner.remove();
+      showToast('Something went wrong. Try again.');
+      _cancelOid = null;
+    });
+}
+// Close modal on backdrop click
+document.getElementById('cancelModal').addEventListener('click', function(e) {
+  if (e.target === this) closeCancelModal();
+});
 (function(){
   const saved = JSON.parse(localStorage.getItem('elite_settings')||'{}');
   const cur = saved.currency || 'USD';
   const RATES={USD:1,NGN:1600,GBP:0.79,EUR:0.92,GHS:15.5};
   const SYMBOLS={USD:'$',NGN:'₦',GBP:'£',EUR:'€',GHS:'₵'};
-  fetch('/store/api/set-currency',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({currency:cur})});
+  const rate = RATES[cur]||1, sym = SYMBOLS[cur]||'$';
   document.querySelectorAll('[data-usd]').forEach(el=>{
     const usd = parseFloat(el.dataset.usd);
-    const rate = RATES[cur]||1, sym = SYMBOLS[cur]||'$';
-    el.textContent = rate>=100 ? sym+Math.round(usd*rate).toLocaleString() : sym+(usd*rate).toFixed(2);
+    if(!isNaN(usd)) el.textContent = rate>=100 ? sym+Math.round(usd*rate).toLocaleString() : sym+(usd*rate).toFixed(2);
   });
 })();
 </script>
@@ -4303,14 +4707,6 @@ def store_settings():
         flash('Please login to access settings.', 'error')
         return redirect(url_for('store_login'))
     return render_template_string(SETTINGS_HTML)
-
-@app.route('/store/api/set-currency', methods=['POST'])
-def set_currency():
-    data = request.get_json()
-    cur = data.get('currency', 'USD')
-    if cur in ['USD','NGN','GBP','EUR','GHS']:
-        session['currency'] = cur
-    return jsonify({'ok': True})
 
 # ============================================================
 # AUTH ROUTES (Email Registration System)

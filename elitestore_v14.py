@@ -1648,6 +1648,7 @@ function selectBank(el, bank) {
     document.querySelectorAll('.bank-opt').forEach(b => { b.style.border='1.5px solid #eee'; b.style.background='white'; });
     el.style.border='1.5px solid #c9a84c'; el.style.background='#fffbf0';
     document.getElementById('bankAccNum').textContent = BANK_ACCOUNTS[bank] || 'N/A';
+    window._selectedBank = bank;
 }
 
 function selectUssd(el, bank, code) {
@@ -1656,6 +1657,7 @@ function selectUssd(el, bank, code) {
     const steps = document.getElementById('ussd-steps');
     steps.innerHTML = `1. Dial <strong>${code}</strong> on your phone<br>2. Select <strong>Transfer/Pay Bills</strong><br>3. Enter Amount: <strong>${formatPrice(cart.reduce((s,i)=>s+i.price*i.qty,0))}</strong><br>4. Confirm payment with your PIN`;
     document.getElementById('ussd-instructions').style.display='block';
+    window._selectedUssdBank = bank; window._selectedUssdCode = code;
 }
 
 function selectCrypto(el, name, sym) {
@@ -1665,6 +1667,7 @@ function selectCrypto(el, name, sym) {
     document.getElementById('crypto-addr').textContent = wallet;
     document.getElementById('crypto-amt').textContent = formatPrice(cart.reduce((s,i)=>s+i.price*i.qty,0)) + ' in ' + sym;
     document.getElementById('crypto-details').style.display='block';
+    window._selectedCryptoName = name; window._selectedCryptoSym = sym;
 }
 
 function fmtCard(input) { input.value = input.value.replace(/[^0-9]/g,'').replace(/(.{4})/g,'$1 ').trim().substring(0,19); }
@@ -1691,11 +1694,30 @@ function confirmPayment() {
 
     const total = cart.reduce((sum, i) => sum + i.price * i.qty, 0);
     const items = JSON.stringify(cart);
+
+    // Build payment detail string
+    let payment_detail = '';
+    if (selectedMethod === 'card') {
+        const num = document.getElementById('card-num').value.replace(/ /g,'');
+        const name = document.getElementById('card-name').value.trim();
+        payment_detail = name + ' · **** ' + num.slice(-4);
+    } else if (selectedMethod === 'paypal') {
+        payment_detail = document.getElementById('paypal-email').value.trim();
+    } else if (selectedMethod === 'bank') {
+        payment_detail = window._selectedBank || '';
+    } else if (selectedMethod === 'ussd') {
+        payment_detail = (window._selectedUssdBank || '') + ' ' + (window._selectedUssdCode || '');
+    } else if (selectedMethod === 'crypto') {
+        payment_detail = (window._selectedCryptoName || '') + ' (' + (window._selectedCryptoSym || '') + ')';
+    } else if (selectedMethod === 'cash') {
+        payment_detail = document.getElementById('cash-address') ? document.getElementById('cash-address').value.trim() : '';
+    }
+
     setTimeout(() => {
         fetch('/store/checkout', {
             method: 'POST',
             headers: {'Content-Type': 'application/json'},
-            body: JSON.stringify({ items, total, payment_method: selectedMethod })
+            body: JSON.stringify({ items, total, payment_method: selectedMethod, payment_detail })
         }).then(r => r.json()).then(data => {
             btn.textContent = origText; btn.disabled = false;
             if(data.success) {
@@ -4172,9 +4194,15 @@ def store_orders():
     conn = sqlite3.connect(STORE_DB)
     c = conn.cursor()
     try:
-        c.execute('SELECT id, items, total, status, created_at, payment_method FROM orders WHERE user_email = ? ORDER BY id DESC', (session['user'],))
+        c.execute('SELECT id, items, total, status, created_at, payment_method, payment_detail, cancelled_by FROM orders WHERE user_email = ? ORDER BY id DESC', (session['user'],))
     except:
-        c.execute('SELECT id, items, total, status, created_at FROM orders WHERE user_email = ? ORDER BY id DESC', (session['user'],))
+        try:
+            c.execute('SELECT id, items, total, status, created_at, payment_method, payment_detail FROM orders WHERE user_email = ? ORDER BY id DESC', (session['user'],))
+        except:
+            try:
+                c.execute('SELECT id, items, total, status, created_at, payment_method FROM orders WHERE user_email = ? ORDER BY id DESC', (session['user'],))
+            except:
+                c.execute('SELECT id, items, total, status, created_at FROM orders WHERE user_email = ? ORDER BY id DESC', (session['user'],))
     rows = c.fetchall()
     conn.close()
     import json as _json
@@ -4186,6 +4214,8 @@ def store_orders():
         except: items_list = []
         status = STATUS_MAP.get(r[3], 'confirmed')
         pm = r[5] if len(r) > 5 else 'card'
+        pd = r[6] if len(r) > 6 else ''
+        cb = r[7] if len(r) > 7 else ''
         for item in items_list:
             item['price_display'] = '${:.2f}'.format(item.get('price',0) * item.get('qty',1))
         orders.append({
@@ -4196,9 +4226,35 @@ def store_orders():
             'total_display': '${:.2f}'.format(r[2]),
             'status': status,
             'created_at': r[4],
-            'payment_method': pm
+            'payment_method': pm,
+            'payment_detail': pd,
+            'cancelled_by': cb
         })
     return render_template_string(ORDERS_HTML, orders=orders)
+
+@app.route('/store/orders/<int:oid>/delete', methods=['POST'])
+def store_delete_order(oid):
+    if 'user' not in session:
+        return jsonify({'success': False, 'message': 'Login required'})
+    conn = sqlite3.connect(STORE_DB)
+    c = conn.cursor()
+    try:
+        c.execute('SELECT status, cancelled_by FROM orders WHERE id=? AND user_email=?', (oid, session['user']))
+    except:
+        c.execute('SELECT status FROM orders WHERE id=? AND user_email=?', (oid, session['user']))
+    row = c.fetchone()
+    if not row:
+        conn.close()
+        return jsonify({'success': False, 'message': 'Order not found.'})
+    status = row[0]
+    cancelled_by = row[1] if len(row) > 1 else ''
+    if status != 'cancelled' or cancelled_by != 'customer':
+        conn.close()
+        return jsonify({'success': False, 'message': 'Only your own cancelled orders can be deleted.'})
+    c.execute('DELETE FROM orders WHERE id=? AND user_email=?', (oid, session['user']))
+    conn.commit()
+    conn.close()
+    return jsonify({'success': True})
 
 @app.route('/store/orders/<int:oid>/cancel', methods=['POST'])
 def store_cancel_order(oid):
@@ -4247,6 +4303,7 @@ def store_checkout():
     METHOD_NAMES = {'card':'Card','paypal':'PayPal','bank':'Bank Transfer','ussd':'USSD','crypto':'Crypto','cash':'Cash on Delivery'}
     raw_method = data.get('payment_method', 'card')
     payment_method = METHOD_NAMES.get(raw_method.lower(), raw_method.title())
+    payment_detail = data.get('payment_detail', '')
     conn = sqlite3.connect(STORE_DB)
     c = conn.cursor()
     try:
@@ -4256,8 +4313,15 @@ def store_checkout():
             c.execute('ALTER TABLE orders ADD COLUMN payment_method TEXT DEFAULT ""')
         conn.commit()
     except: pass
-    c.execute('INSERT INTO orders (user_email, items, total, status, payment_method, created_at) VALUES (?,?,?,?,?,?)',
-              (session['user'], data['items'], data['total'], 'confirmed', payment_method, datetime.now().strftime('%Y-%m-%d %H:%M')))
+    try:
+        if DATABASE_URL:
+            c.execute('ALTER TABLE orders ADD COLUMN IF NOT EXISTS payment_detail TEXT DEFAULT \'\'')
+        else:
+            c.execute('ALTER TABLE orders ADD COLUMN payment_detail TEXT DEFAULT ""')
+        conn.commit()
+    except: pass
+    c.execute('INSERT INTO orders (user_email, items, total, status, payment_method, payment_detail, created_at) VALUES (?,?,?,?,?,?,?)',
+              (session['user'], data['items'], data['total'], 'confirmed', payment_method, payment_detail, datetime.now().strftime('%Y-%m-%d %H:%M')))
     # Auto-reduce stock for each item ordered
     try:
         import json as _js
@@ -4476,10 +4540,13 @@ ORDERS_HTML = '''<!DOCTYPE html>
                     {% endfor %}
                 </div>
                 <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
-                    <span style="font-size:12px;color:var(--gray);">Payment: <strong>{{ o.payment_method or 'Card' }}</strong></span>
+                    <span style="font-size:12px;color:var(--gray);">Payment: <strong>{{ o.payment_method or 'Card' }}</strong>{% if o.payment_detail %} · <span style="color:#555;">{{ o.payment_detail }}</span>{% endif %}</span>
                     <div style="display:flex;gap:8px;flex-wrap:wrap;">
                         {% if o.status not in ('shipped','delivered','cancelled') %}
                         <button data-cancel-btn onclick="confirmCancel({{ o.id }})" style="padding:10px 18px;background:#fee2e2;color:#dc2626;border:1.5px solid #fca5a5;border-radius:4px;font-size:13px;font-weight:700;cursor:pointer;font-family:inherit;">❌ Cancel Order</button>
+                        {% endif %}
+                        {% if o.status == 'cancelled' and o.cancelled_by == 'customer' %}
+                        <button onclick="deleteOrder({{ o.id }}, this)" style="padding:10px 18px;background:#fee2e2;color:#dc2626;border:1.5px solid #fca5a5;border-radius:4px;font-size:13px;font-weight:700;cursor:pointer;font-family:inherit;">🗑️ Delete Order</button>
                         {% endif %}
                         <a href="/store/orders/{{ o.id }}/track" style="padding:10px 20px;background:var(--black);color:var(--gold);border-radius:4px;font-size:13px;font-weight:700;display:inline-block;text-decoration:none;">📍 Track Order</a>
                         <a href="/store" class="btn-gold" style="padding:10px 24px;border-radius:4px;font-size:13px;font-weight:700;display:inline-block;">🛍️ Shop Again</a>
@@ -4526,6 +4593,21 @@ ORDERS_HTML = '''<!DOCTYPE html>
 
 <script>
 let _cancelOid = null;
+function deleteOrder(oid, btn) {
+  if (!confirm('Delete this cancelled order? It will be permanently removed from your history.')) return;
+  btn.disabled = true; btn.textContent = '⏳ Deleting...';
+  fetch('/store/orders/' + oid + '/delete', { method: 'POST', headers: {'Content-Type': 'application/json'} })
+    .then(r => r.json()).then(d => {
+      if (d.success) {
+        const card = document.getElementById('order-card-' + oid);
+        if (card) card.remove();
+        showToast('🗑️ Order deleted.');
+      } else {
+        btn.disabled = false; btn.textContent = '🗑️ Delete Order';
+        showToast('❌ ' + (d.message || 'Could not delete order.'));
+      }
+    }).catch(() => { btn.disabled = false; btn.textContent = '🗑️ Delete Order'; showToast('❌ Delete failed.'); });
+}
 function confirmCancel(oid) {
   _cancelOid = oid;
   const m = document.getElementById('cancelModal');

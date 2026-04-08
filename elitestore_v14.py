@@ -2112,7 +2112,7 @@ TYPE_PRODUCTS_HTML = '''<!DOCTYPE html>
     {% if products %}
     <div class="products-grid">
         {% for p in products %}
-        <div class="product-card" onclick="window.location='/store/product/{{ p.id }}'" style="cursor:pointer;position:relative;" data-type="{{ p.type|lower }}" data-category="{{ p.category|lower }}">
+        <div class="product-card" {% if p.stock == 0 and p.variant_count <= 1 %}style="cursor:not-allowed;position:relative;opacity:0.85;"{% else %}onclick="window.location='/store/product/{{ p.id }}'" style="cursor:pointer;position:relative;"{% endif %} data-type="{{ p.type|lower }}" data-category="{{ p.category|lower }}">
             <button class="wish-btn" data-id="{{ p.id }}" onclick="event.stopPropagation();toggleWishlist({{ p.id }},'{{ p.name }}',{{ p.price }},'{{ p.image if p.image and p.image.startswith('http') else '' }}','{{ p.category }}')">🤍</button>
             <div class="product-img">
                 {% if p.image %}
@@ -2125,6 +2125,11 @@ TYPE_PRODUCTS_HTML = '''<!DOCTYPE html>
                     {{ emoji(p.category) }}
                 {% endif %}
                 <span class="product-category">{{ p.category }}</span>
+                {% if p.stock == 0 and p.variant_count <= 1 %}
+                <div style="position:absolute;inset:0;background:rgba(0,0,0,0.55);display:flex;align-items:center;justify-content:center;">
+                    <span style="background:#dc2626;color:white;font-size:13px;font-weight:900;padding:8px 20px;border-radius:20px;letter-spacing:1.5px;">OUT OF STOCK</span>
+                </div>
+                {% endif %}
             </div>
             <div class="product-info">
                 <div class="product-name">{{ p.name }}
@@ -2139,6 +2144,8 @@ TYPE_PRODUCTS_HTML = '''<!DOCTYPE html>
                     <span class="product-price" data-usd="{{ p.price }}">{% if p.variant_count > 1 %}From {% endif %}${{ "%.2f"|format(p.price) }}</span>
                     {% if p.variant_count > 1 %}
                     <button class="add-to-cart" onclick="event.stopPropagation();window.location='/store/product/{{ p.id }}'" style="background:var(--black);color:var(--gold);">View Styles</button>
+                    {% elif p.stock == 0 %}
+                    <button class="add-to-cart" disabled style="opacity:0.4;cursor:not-allowed;background:#ccc;color:#666;">Out of Stock</button>
                     {% else %}
                     <button class="add-to-cart atc-btn" data-id="{{ p.id }}" data-name="{{ p.name|e }}" data-price="{{ p.price }}" data-emoji="{{ emoji(p.category) }}" onclick="event.stopPropagation();atcClick(this)">Add to Cart</button>
                     {% endif %}
@@ -2345,7 +2352,7 @@ HOME_HTML = '''<!DOCTYPE html>
     <h2 class="section-title">New <span>Arrivals</span></h2>
     <div class="products-grid" id="newArrivalsGrid">
         {% for p in new_arrivals %}
-        <div class="product-card" onclick="window.location='/store/product/{{ p.id }}'" style="cursor:pointer;position:relative;" data-type="{{ p.type|lower }}" data-category="{{ p.category|lower }}">
+        <div class="product-card" {% if p.stock == 0 and p.variant_count <= 1 %}style="cursor:not-allowed;position:relative;opacity:0.85;"{% else %}onclick="window.location='/store/product/{{ p.id }}'" style="cursor:pointer;position:relative;"{% endif %} data-type="{{ p.type|lower }}" data-category="{{ p.category|lower }}">
             <button class="wish-btn" data-id="{{ p.id }}" onclick="event.stopPropagation();toggleWishlist({{ p.id }},'{{ p.name }}',{{ p.price }},'{{ p.image if p.image and p.image.startswith('http') else '' }}','{{ p.category }}')">🤍</button>
             <div class="product-img">
                 {% if p.image and p.image.startswith('http') %}
@@ -2353,6 +2360,11 @@ HOME_HTML = '''<!DOCTYPE html>
                 {% else %}{{ emoji(p.category) }}{% endif %}
                 <span class="product-category">{{ p.category }}</span>
                 <span style="position:absolute;top:10px;left:10px;background:#e74c3c;color:white;font-size:10px;font-weight:700;padding:3px 8px;border-radius:20px;letter-spacing:0.5px;">NEW</span>
+                {% if p.stock == 0 and p.variant_count <= 1 %}
+                <div style="position:absolute;inset:0;background:rgba(0,0,0,0.55);display:flex;align-items:center;justify-content:center;">
+                    <span style="background:#dc2626;color:white;font-size:13px;font-weight:900;padding:8px 20px;border-radius:20px;letter-spacing:1.5px;">OUT OF STOCK</span>
+                </div>
+                {% endif %}
             </div>
             <div class="product-info">
                 <div class="product-name">{{ p.name }}
@@ -2363,6 +2375,8 @@ HOME_HTML = '''<!DOCTYPE html>
                     <span class="product-price" data-usd="{{ p.price }}">{% if p.variant_count > 1 %}From {% endif %}${{ "%.2f"|format(p.price) }}</span>
                     {% if p.variant_count > 1 %}
                     <button class="add-to-cart" onclick="event.stopPropagation();window.location='/store/product/{{ p.id }}'" style="background:var(--black);color:var(--gold);">View Styles</button>
+                    {% elif p.stock == 0 %}
+                    <button class="add-to-cart" disabled style="opacity:0.4;cursor:not-allowed;background:#ccc;color:#666;">Out of Stock</button>
                     {% else %}
                     <button class="add-to-cart atc-btn" data-id="{{ p.id }}" data-name="{{ p.name|e }}" data-price="{{ p.price }}" data-emoji="{{ emoji(p.category) }}" onclick="event.stopPropagation();atcClick(this)">Add to Cart</button>
                     {% endif %}
@@ -2388,7 +2402,7 @@ HOME_HTML = '''<!DOCTYPE html>
 
     <div class="products-grid">
         {% for p in products %}
-        <div class="product-card" onclick="window.location='/store/product/{{ p.id }}'" style="cursor:pointer;position:relative;" data-type="{{ p.type|lower }}" data-category="{{ p.category|lower }}">
+        <div class="product-card" {% if p.stock == 0 and p.variant_count <= 1 %}style="cursor:not-allowed;position:relative;opacity:0.85;"{% else %}onclick="window.location='/store/product/{{ p.id }}'" style="cursor:pointer;position:relative;"{% endif %} data-type="{{ p.type|lower }}" data-category="{{ p.category|lower }}">
             <button class="wish-btn" data-id="{{ p.id }}" onclick="event.stopPropagation();toggleWishlist({{ p.id }},'{{ p.name }}',{{ p.price }},'{{ p.image if p.image and p.image.startswith('http') else '' }}','{{ p.category }}')">🤍</button>
             <div class="product-img">
                 {% if p.image %}
@@ -2403,7 +2417,7 @@ HOME_HTML = '''<!DOCTYPE html>
                 <span class="product-category">{{ p.category }}</span>
                 {% if p.stock == 0 and p.variant_count <= 1 %}
                 <div style="position:absolute;inset:0;background:rgba(0,0,0,0.55);display:flex;align-items:center;justify-content:center;">
-                    <span style="background:#dc2626;color:white;font-size:12px;font-weight:800;padding:6px 16px;border-radius:20px;letter-spacing:1px;">OUT OF STOCK</span>
+                    <span style="background:#dc2626;color:white;font-size:13px;font-weight:900;padding:8px 20px;border-radius:20px;letter-spacing:1.5px;">OUT OF STOCK</span>
                 </div>
                 {% elif p.stock > 0 and p.stock <= 5 and p.variant_count <= 1 %}
                 <div style="position:absolute;bottom:8px;left:8px;">
@@ -3374,7 +3388,7 @@ PRODUCT_DETAIL_HTML = '''<!DOCTYPE html>
     <h2>More <span style="color:var(--gold)">{{ p.type }}</span> You May Like</h2>
     <div class="products-grid">
         {% for r in related %}
-        <div class="product-card" onclick="window.location='/store/product/{{ r.id }}'" style="cursor:pointer;position:relative;">
+        <div class="product-card" {% if r.stock is defined and r.stock == 0 and (r.variant_count is not defined or r.variant_count <= 1) %}style="cursor:not-allowed;position:relative;opacity:0.85;"{% else %}onclick="window.location='/store/product/{{ r.id }}'" style="cursor:pointer;position:relative;"{% endif %}>
             <div class="product-img">
                 {% if r.image %}
                     {% if r.image.startswith('http') %}
@@ -3384,6 +3398,11 @@ PRODUCT_DETAIL_HTML = '''<!DOCTYPE html>
                     {% endif %}
                 {% else %}{{ emoji(r.category) }}{% endif %}
                 <span class="product-category">{{ r.category }}</span>
+                {% if r.stock is defined and r.stock == 0 and (r.variant_count is not defined or r.variant_count <= 1) %}
+                <div style="position:absolute;inset:0;background:rgba(0,0,0,0.55);display:flex;align-items:center;justify-content:center;">
+                    <span style="background:#dc2626;color:white;font-size:13px;font-weight:900;padding:8px 20px;border-radius:20px;letter-spacing:1.5px;">OUT OF STOCK</span>
+                </div>
+                {% endif %}
             </div>
             <div class="product-info">
                 <div class="product-name">{{ r.name }}
@@ -3394,6 +3413,8 @@ PRODUCT_DETAIL_HTML = '''<!DOCTYPE html>
                     <span class="product-price" data-usd="{{ r.price }}">{% if r.variant_count is defined and r.variant_count > 1 %}From {% endif %}${{ "%.2f"|format(r.price) }}</span>
                     {% if r.variant_count is defined and r.variant_count > 1 %}
                     <button class="add-to-cart" onclick="event.stopPropagation();window.location='/store/product/{{ r.id }}'" style="background:var(--black);color:var(--gold);">View Styles</button>
+                    {% elif r.stock is defined and r.stock == 0 %}
+                    <button class="add-to-cart" disabled style="opacity:0.4;cursor:not-allowed;background:#ccc;color:#666;">Out of Stock</button>
                     {% else %}
                     <button class="add-to-cart atc-btn" data-id="{{ r.id }}" data-name="{{ r.name|e }}" data-price="{{ r.price }}" data-emoji="{{ emoji(r.category) }}" onclick="event.stopPropagation();atcClick(this)">Add to Cart</button>
                     {% endif %}
@@ -4194,15 +4215,12 @@ def store_orders():
     conn = sqlite3.connect(STORE_DB)
     c = conn.cursor()
     try:
-        c.execute('SELECT id, items, total, status, created_at, payment_method, payment_detail, cancelled_by FROM orders WHERE user_email = ? ORDER BY id DESC', (session['user'],))
+        c.execute('SELECT id, items, total, status, created_at, payment_method, payment_detail FROM orders WHERE user_email = ? ORDER BY id DESC', (session['user'],))
     except:
         try:
-            c.execute('SELECT id, items, total, status, created_at, payment_method, payment_detail FROM orders WHERE user_email = ? ORDER BY id DESC', (session['user'],))
+            c.execute('SELECT id, items, total, status, created_at, payment_method FROM orders WHERE user_email = ? ORDER BY id DESC', (session['user'],))
         except:
-            try:
-                c.execute('SELECT id, items, total, status, created_at, payment_method FROM orders WHERE user_email = ? ORDER BY id DESC', (session['user'],))
-            except:
-                c.execute('SELECT id, items, total, status, created_at FROM orders WHERE user_email = ? ORDER BY id DESC', (session['user'],))
+            c.execute('SELECT id, items, total, status, created_at FROM orders WHERE user_email = ? ORDER BY id DESC', (session['user'],))
     rows = c.fetchall()
     conn.close()
     import json as _json
@@ -4215,7 +4233,6 @@ def store_orders():
         status = STATUS_MAP.get(r[3], 'confirmed')
         pm = r[5] if len(r) > 5 else 'card'
         pd = r[6] if len(r) > 6 else ''
-        cb = r[7] if len(r) > 7 else ''
         for item in items_list:
             item['price_display'] = '${:.2f}'.format(item.get('price',0) * item.get('qty',1))
         orders.append({
@@ -4227,34 +4244,9 @@ def store_orders():
             'status': status,
             'created_at': r[4],
             'payment_method': pm,
-            'payment_detail': pd,
-            'cancelled_by': cb
+            'payment_detail': pd
         })
     return render_template_string(ORDERS_HTML, orders=orders)
-
-@app.route('/store/orders/<int:oid>/delete', methods=['POST'])
-def store_delete_order(oid):
-    if 'user' not in session:
-        return jsonify({'success': False, 'message': 'Login required'})
-    conn = sqlite3.connect(STORE_DB)
-    c = conn.cursor()
-    try:
-        c.execute('SELECT status, cancelled_by FROM orders WHERE id=? AND user_email=?', (oid, session['user']))
-    except:
-        c.execute('SELECT status FROM orders WHERE id=? AND user_email=?', (oid, session['user']))
-    row = c.fetchone()
-    if not row:
-        conn.close()
-        return jsonify({'success': False, 'message': 'Order not found.'})
-    status = row[0]
-    cancelled_by = row[1] if len(row) > 1 else ''
-    if status != 'cancelled' or cancelled_by != 'customer':
-        conn.close()
-        return jsonify({'success': False, 'message': 'Only your own cancelled orders can be deleted.'})
-    c.execute('DELETE FROM orders WHERE id=? AND user_email=?', (oid, session['user']))
-    conn.commit()
-    conn.close()
-    return jsonify({'success': True})
 
 @app.route('/store/orders/<int:oid>/cancel', methods=['POST'])
 def store_cancel_order(oid):
@@ -4288,11 +4280,52 @@ def store_cancel_order(oid):
             item_id = item.get('id')
             qty = item.get('qty', 1)
             if item_id:
-                c.execute('UPDATE products SET stock = stock + ? WHERE id = ?', (qty, item_id))
+                item_size = item.get('size', '')
+                if item_size:
+                    try:
+                        c.execute('UPDATE product_size_stock SET stock = stock + ? WHERE product_id=? AND size=?', (qty, item_id, item_size))
+                    except: pass
+                # Resync products.stock to SUM of all sizes
+                c.execute('SELECT SUM(stock) FROM product_size_stock WHERE product_id=?', (item_id,))
+                size_total = c.fetchone()[0]
+                if size_total is not None:
+                    c.execute('UPDATE products SET stock=? WHERE id=?', (size_total, item_id))
+                else:
+                    c.execute('UPDATE products SET stock = stock + ? WHERE id = ?', (qty, item_id))
     except Exception as e:
         print(f'Stock restore error: {e}')
     conn.commit()
     conn.close()
+    # Push admin notification about the cancellation
+    try:
+        import json as _jn
+        items_parsed = _jn.loads(items_json)
+        if isinstance(items_parsed, str):
+            items_parsed = _jn.loads(items_parsed)
+        item_summary = ', '.join(
+            f"{it.get('name','?')}{(' (' + it.get('desc','') + ')') if it.get('desc') else ''} x{it.get('qty',1)} Size {it.get('size','?')}" for it in items_parsed
+        ) if isinstance(items_parsed, list) else 'items unknown'
+        from datetime import datetime as _dt2
+        now2 = _dt2.now().strftime('%Y-%m-%d %H:%M')
+        aconn = sqlite3.connect(STORE_DB)
+        ac = aconn.cursor()
+        ac.execute('''CREATE TABLE IF NOT EXISTS admin_notifications (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            type TEXT DEFAULT "info",
+            title TEXT,
+            message TEXT,
+            is_read INTEGER DEFAULT 0,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP
+        )''')
+        ac.execute(
+            'INSERT INTO admin_notifications (type, title, message, is_read, created_at) VALUES (?,?,?,0,?)',
+            ('cancel', f'❌ Order #{oid} Cancelled',
+             f'Customer {session.get("user","?")} cancelled Order #{oid}. Items restocked: {item_summary}', now2)
+        )
+        aconn.commit()
+        aconn.close()
+    except Exception as _ae:
+        print(f'Admin notification error: {_ae}')
     return jsonify({'success': True})
 
 @app.route('/store/checkout', methods=['POST'])
@@ -4332,13 +4365,18 @@ def store_checkout():
             item_id = item.get('id')
             qty = item.get('qty', 1)
             if item_id:
-                c.execute('UPDATE products SET stock = MAX(0, stock - ?) WHERE id = ?', (qty, item_id))
-                # Also deduct from per-size stock if size is specified
                 item_size = item.get('size', '')
                 if item_size:
                     try:
                         c.execute('UPDATE product_size_stock SET stock = MAX(0, stock - ?) WHERE product_id=? AND size=?', (qty, item_id, item_size))
                     except: pass
+                # Resync products.stock to SUM of all sizes
+                c.execute('SELECT SUM(stock) FROM product_size_stock WHERE product_id=?', (item_id,))
+                size_total = c.fetchone()[0]
+                if size_total is not None:
+                    c.execute('UPDATE products SET stock=? WHERE id=?', (size_total, item_id))
+                else:
+                    c.execute('UPDATE products SET stock = MAX(0, stock - ?) WHERE id = ?', (qty, item_id))
     except Exception as e:
         print(f'Stock reduction error: {e}')
     conn.commit()
@@ -4533,7 +4571,7 @@ ORDERS_HTML = '''<!DOCTYPE html>
                     <div class="order-item-row">
                         <span>
                             {{ item.name }} × {{ item.qty }}
-                            {% if item.desc %}<div style="font-size:11px;color:#888;font-weight:400;margin-top:2px;">{{ item.desc }}</div>{% endif %}
+                            <div style="font-size:11px;color:#888;font-weight:400;margin-top:2px;">{% if item.size %}Size: {{ item.size }}{% endif %}{% if item.size and item.desc %} · {% endif %}{% if item.desc %}{{ item.desc }}{% endif %}</div>
                         </span>
                         <span style="font-weight:600;" data-usd="{{ item.price * item.qty }}">${{ "%.2f"|format(item.price * item.qty) }}</span>
                     </div>
@@ -4544,9 +4582,6 @@ ORDERS_HTML = '''<!DOCTYPE html>
                     <div style="display:flex;gap:8px;flex-wrap:wrap;">
                         {% if o.status not in ('shipped','delivered','cancelled') %}
                         <button data-cancel-btn onclick="confirmCancel({{ o.id }})" style="padding:10px 18px;background:#fee2e2;color:#dc2626;border:1.5px solid #fca5a5;border-radius:4px;font-size:13px;font-weight:700;cursor:pointer;font-family:inherit;">❌ Cancel Order</button>
-                        {% endif %}
-                        {% if o.status == 'cancelled' and o.cancelled_by == 'customer' %}
-                        <button onclick="deleteOrder({{ o.id }}, this)" style="padding:10px 18px;background:#fee2e2;color:#dc2626;border:1.5px solid #fca5a5;border-radius:4px;font-size:13px;font-weight:700;cursor:pointer;font-family:inherit;">🗑️ Delete Order</button>
                         {% endif %}
                         <a href="/store/orders/{{ o.id }}/track" style="padding:10px 20px;background:var(--black);color:var(--gold);border-radius:4px;font-size:13px;font-weight:700;display:inline-block;text-decoration:none;">📍 Track Order</a>
                         <a href="/store" class="btn-gold" style="padding:10px 24px;border-radius:4px;font-size:13px;font-weight:700;display:inline-block;">🛍️ Shop Again</a>
@@ -4593,21 +4628,6 @@ ORDERS_HTML = '''<!DOCTYPE html>
 
 <script>
 let _cancelOid = null;
-function deleteOrder(oid, btn) {
-  if (!confirm('Delete this cancelled order? It will be permanently removed from your history.')) return;
-  btn.disabled = true; btn.textContent = '⏳ Deleting...';
-  fetch('/store/orders/' + oid + '/delete', { method: 'POST', headers: {'Content-Type': 'application/json'} })
-    .then(r => r.json()).then(d => {
-      if (d.success) {
-        const card = document.getElementById('order-card-' + oid);
-        if (card) card.remove();
-        showToast('🗑️ Order deleted.');
-      } else {
-        btn.disabled = false; btn.textContent = '🗑️ Delete Order';
-        showToast('❌ ' + (d.message || 'Could not delete order.'));
-      }
-    }).catch(() => { btn.disabled = false; btn.textContent = '🗑️ Delete Order'; showToast('❌ Delete failed.'); });
-}
 function confirmCancel(oid) {
   _cancelOid = oid;
   const m = document.getElementById('cancelModal');

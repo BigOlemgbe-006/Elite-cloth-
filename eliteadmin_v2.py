@@ -160,6 +160,14 @@ def init_extra_tables():
             admin_user TEXT DEFAULT 'admin',
             created_at TEXT DEFAULT CURRENT_TIMESTAMP
         )''')
+        c.execute('''CREATE TABLE IF NOT EXISTS admin_notifications (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            type TEXT DEFAULT 'info',
+            title TEXT,
+            message TEXT,
+            is_read INTEGER DEFAULT 0,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP
+        )''')
         conn.commit()
         conn.close()
     except Exception as e:
@@ -210,6 +218,17 @@ button{font-family:'Inter',sans-serif;cursor:pointer;}
 .nav-item .icon{font-size:16px;width:20px;text-align:center;}
 .sidebar-bottom{margin-top:auto;padding:16px;border-top:1px solid var(--border);}
 .cur-select{width:100%;padding:8px 10px;background:var(--bg);border:1px solid var(--border);border-radius:6px;color:var(--white);font-size:12px;margin-bottom:10px;}
+.admin-bell-btn{position:fixed;top:16px;right:20px;z-index:2000;background:var(--surface);border:1px solid var(--border);border-radius:50%;width:42px;height:42px;display:flex;align-items:center;justify-content:center;cursor:pointer;font-size:18px;transition:background 0.2s;}
+.admin-bell-btn:hover{background:rgba(232,184,75,0.15);}
+.admin-bell-badge{position:absolute;top:4px;right:4px;background:#ef4444;color:#fff;font-size:10px;font-weight:800;min-width:16px;height:16px;border-radius:8px;display:flex;align-items:center;justify-content:center;padding:0 4px;pointer-events:none;}
+.admin-notif-panel{position:fixed;top:64px;right:20px;z-index:1999;width:340px;max-height:480px;overflow-y:auto;background:var(--surface);border:1px solid var(--border);border-radius:14px;box-shadow:0 8px 32px rgba(0,0,0,0.4);display:none;}
+.admin-notif-panel.open{display:block;}
+.admin-notif-item{padding:14px 16px;border-bottom:1px solid var(--border);cursor:default;}
+.admin-notif-item:last-child{border-bottom:none;}
+.admin-notif-item.unread{background:rgba(232,184,75,0.06);}
+.admin-notif-title{font-size:13px;font-weight:700;color:var(--white);margin-bottom:3px;}
+.admin-notif-msg{font-size:11px;color:var(--gray);line-height:1.5;}
+.admin-notif-time{font-size:10px;color:var(--gray);margin-top:4px;opacity:0.7;}
 .logout-btn{width:100%;padding:9px;background:rgba(255,71,87,0.1);color:var(--red);border:1px solid rgba(255,71,87,0.2);border-radius:6px;font-size:12px;font-weight:600;}
 .logout-btn:hover{background:rgba(255,71,87,0.2);}
 .theme-dot{width:100%;aspect-ratio:1;border-radius:6px;cursor:pointer;transition:transform 0.15s,box-shadow 0.15s;}
@@ -352,11 +371,226 @@ def page(content, active='dashboard', title='Admin'):
 <style>{BASE_STYLE}</style>
 </head><body>
 <button class="toggle-btn" id="sidebarToggle" onclick="toggleSidebar()" title="Toggle Sidebar">❮</button>
+<button class="admin-bell-btn" id="adminBellBtn" onclick="toggleAdminNotifs()" title="Notifications">
+  🔔<span class="admin-bell-badge" id="adminBellBadge" style="display:none;">0</span>
+</button>
+<div class="admin-notif-panel" id="adminNotifPanel">
+  <div style="padding:14px 16px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;">
+    <span style="font-size:13px;font-weight:700;color:var(--white);">Notifications</span>
+    <button onclick="markAllAdminNotifsRead()" style="font-size:11px;color:var(--gold);background:none;border:none;cursor:pointer;font-weight:600;">Mark all read</button>
+  </div>
+  <div id="adminNotifList"><div style="padding:24px;text-align:center;color:var(--gray);font-size:13px;">No notifications</div></div>
+</div>
+<script>
+function toggleAdminNotifs(){{
+  var panel=document.getElementById('adminNotifPanel');
+  panel.classList.toggle('open');
+  if(panel.classList.contains('open')){{loadAdminNotifs();}}
+}}
+function loadAdminNotifs(){{
+  fetch('/admin-panel/notifications')
+    .then(r=>r.json()).then(d=>{{
+      var badge=document.getElementById('adminBellBadge');
+      var list=document.getElementById('adminNotifList');
+      if(!d.notifications||d.notifications.length===0){{
+        badge.style.display='none';
+        list.innerHTML='<div style="padding:24px;text-align:center;color:var(--gray);font-size:13px;">No notifications</div>';
+        return;
+      }}
+      var unread=d.notifications.filter(n=>!n.is_read).length;
+      if(unread>0){{badge.textContent=unread>99?'99+':unread;badge.style.display='flex';}}
+      else{{badge.style.display='none';}}
+      list.innerHTML=d.notifications.map(n=>`
+        <div class="admin-notif-item ${{n.is_read?'':'unread'}}">
+          <div class="admin-notif-title">${{n.title}}</div>
+          <div class="admin-notif-msg">${{n.message}}</div>
+          <div class="admin-notif-time">${{n.created_at}}</div>
+        </div>`).join('');
+    }}).catch(()=>{{}});
+}}
+function markAllAdminNotifsRead(){{
+  fetch('/admin-panel/notifications/mark-read',{{method:'POST'}})
+    .then(()=>{{loadAdminNotifs();}});
+}}
+// Poll every 30s for new notifications
+setInterval(function(){{
+  fetch('/admin-panel/notifications/count')
+    .then(r=>r.json()).then(d=>{{
+      var badge=document.getElementById('adminBellBadge');
+      if(d.count>0){{badge.textContent=d.count>99?'99+':d.count;badge.style.display='flex';}}
+      else{{badge.style.display='none';}}
+    }}).catch(()=>{{}});
+}},30000);
+// Load count on page load
+fetch('/admin-panel/notifications/count')
+  .then(r=>r.json()).then(d=>{{
+    var badge=document.getElementById('adminBellBadge');
+    if(d.count>0){{badge.textContent=d.count>99?'99+':d.count;badge.style.display='flex';}}
+    else{{badge.style.display='none';}}
+  }}).catch(()=>{{}});
+// Close panel when clicking outside
+document.addEventListener('click',function(e){{
+  var panel=document.getElementById('adminNotifPanel');
+  var bell=document.getElementById('adminBellBtn');
+  if(panel&&bell&&!panel.contains(e.target)&&!bell.contains(e.target)){{
+    panel.classList.remove('open');
+  }}
+}});
+</script>
 <div class="layout" id="adminLayout">
 {sidebar(active)}
 <div class="main" id="adminMain">
 {flashes}
 {content}
+
+<!-- RESTOCK MODAL -->
+<div class="modal-overlay" id="restockModal">
+<div class="modal" style="max-width:440px;">
+  <h3>📦 Restock Size</h3>
+  <div style="background:rgba(232,184,75,0.08);border:1px solid rgba(232,184,75,0.2);border-radius:10px;padding:14px 16px;margin-bottom:20px;">
+    <div style="font-size:14px;font-weight:700;color:var(--white)" id="rsProdName">—</div>
+    <div style="font-size:12px;color:var(--gray);margin-top:4px;">Select the size you want to restock below</div>
+  </div>
+  <div class="form-group">
+    <label class="form-label">Select Size</label>
+    <div id="rsSizeButtons" style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px;"></div>
+    <div id="rsSelectedSizeInfo" style="display:none;background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.1);border-radius:8px;padding:10px 14px;margin-bottom:14px;">
+      <span style="font-size:12px;color:var(--gray);">Current stock for <strong id="rsSelectedSizeName" style="color:var(--white);">—</strong>: </span>
+      <span id="rsCurrentStock" style="font-size:12px;font-weight:700;">—</span>
+    </div>
+  </div>
+  <div class="form-group" id="rsQtyGroup" style="display:none;">
+    <label class="form-label">Add Stock Quantity</label>
+    <input type="number" id="rsQtyInput" class="form-input" min="1" placeholder="e.g. 20" value="10">
+  </div>
+  <div id="rsQuickBtns" style="display:none;gap:8px;margin-top:4px;flex-wrap:wrap;">
+    <button class="btn btn-ghost" style="font-size:12px;" onclick="var i=document.getElementById('rsQtyInput');i.value=parseInt(i.value||0)+5">+5</button>
+    <button class="btn btn-ghost" style="font-size:12px;" onclick="var i=document.getElementById('rsQtyInput');i.value=parseInt(i.value||0)+10">+10</button>
+    <button class="btn btn-ghost" style="font-size:12px;" onclick="var i=document.getElementById('rsQtyInput');i.value=parseInt(i.value||0)+20">+20</button>
+    <button class="btn btn-ghost" style="font-size:12px;" onclick="var i=document.getElementById('rsQtyInput');i.value=parseInt(i.value||0)+50">+50</button>
+  </div>
+  <div style="display:flex;gap:10px;margin-top:20px;">
+    <button class="btn btn-gold" style="flex:1;" id="rsSubmitBtn" onclick="submitRestock()" disabled>✅ Add Stock</button>
+    <button class="btn btn-ghost" onclick="closeModal('restockModal')">Cancel</button>
+  </div>
+</div></div>
+
+<script>
+function openModal(id){{document.getElementById(id).classList.add('open');document.body.style.overflow='hidden';}}
+function closeModal(id){{document.getElementById(id).classList.remove('open');document.body.style.overflow='';}}
+function showToast(msg){{var t=document.createElement('div');t.style.cssText='position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:#e8b84b;color:#000;padding:12px 28px;border-radius:40px;font-size:13px;font-weight:700;z-index:9999;';t.textContent=msg;document.body.appendChild(t);setTimeout(()=>t.remove(),3000);}}
+var _rsPid=null,_rsSize=null;
+var ALL_SIZES=['XS','S','M','L','XL','XXL'];
+
+function openRestockDirect(pid,name,size,stock){{
+  // Dashboard buttons: size already known, skip picker — go straight to qty input
+  _rsPid=pid;_rsSize=size;
+  var nm=document.getElementById('rsProdName');
+  if(nm)nm.textContent=name;
+  // Hide size picker, show qty directly
+  document.getElementById('rsSizeButtons').innerHTML='';
+  var sizeLabel=document.getElementById('rsDirectSizeLabel');
+  if(sizeLabel)sizeLabel.textContent='Size: '+size;
+  document.getElementById('rsSelectedSizeInfo').style.display='block';
+  document.getElementById('rsSelectedSizeName').textContent=size;
+  var sc=document.getElementById('rsCurrentStock');
+  sc.textContent=stock===0?'🔴 Out of stock':'⚠️ '+stock+' units';
+  sc.style.color=stock===0?'var(--red)':'var(--gold)';
+  document.getElementById('rsQtyGroup').style.display='block';
+  document.getElementById('rsQuickBtns').style.display='flex';
+  document.getElementById('rsSubmitBtn').disabled=false;
+  if(document.getElementById('rsQtyInput'))document.getElementById('rsQtyInput').value=10;
+  openModal('restockModal');
+}}
+function openRestockModal(pid,name,size,stock){{
+  _rsPid=pid;_rsSize=null;
+  var nm=document.getElementById('rsProdName');
+  if(nm)nm.textContent=name;
+  // Reset UI
+  document.getElementById('rsSelectedSizeInfo').style.display='none';
+  document.getElementById('rsQtyGroup').style.display='none';
+  document.getElementById('rsQuickBtns').style.display='none';
+  document.getElementById('rsSubmitBtn').disabled=true;
+  if(document.getElementById('rsQtyInput'))document.getElementById('rsQtyInput').value=10;
+  // Fetch current size stocks for this product then render buttons
+  fetch('/admin-panel/products/'+pid+'/size-stocks')
+    .then(function(r){{return r.json();}})
+    .then(function(d){{
+      var container=document.getElementById('rsSizeButtons');
+      container.innerHTML='';
+      var sizes=d.sizes||{{}};
+      ALL_SIZES.forEach(function(sz){{
+        var stk=sizes[sz]!==undefined?sizes[sz]:0;
+        var btn=document.createElement('button');
+        btn.className='btn btn-ghost';
+        btn.style.cssText='font-size:12px;padding:6px 14px;display:flex;flex-direction:column;align-items:center;gap:2px;min-width:52px;';
+        btn.innerHTML='<span style="font-weight:700;font-size:13px;">'+sz+'</span><span style="font-size:10px;color:'+(stk===0?'var(--red)':'var(--gold)')+';">'+(stk===0?'0 ⚠':stk)+' left</span>';
+        btn.onclick=function(){{
+          // Deselect all
+          container.querySelectorAll('button').forEach(function(b){{b.style.background='';b.style.borderColor='';b.style.color='';}});
+          // Highlight selected
+          btn.style.background='rgba(232,184,75,0.2)';
+          btn.style.borderColor='var(--gold)';
+          _rsSize=sz;
+          // Show info
+          document.getElementById('rsSelectedSizeName').textContent=sz;
+          var sc=document.getElementById('rsCurrentStock');
+          sc.textContent=stk===0?'🔴 Out of stock':'⚠️ '+stk+' units';
+          sc.style.color=stk===0?'var(--red)':'var(--gold)';
+          document.getElementById('rsSelectedSizeInfo').style.display='block';
+          document.getElementById('rsQtyGroup').style.display='block';
+          document.getElementById('rsQuickBtns').style.display='flex';
+          document.getElementById('rsSubmitBtn').disabled=false;
+        }};
+        container.appendChild(btn);
+      }});
+    }})
+    .catch(function(){{
+      // Fallback: show static buttons with no stock info
+      var container=document.getElementById('rsSizeButtons');
+      container.innerHTML='';
+      ALL_SIZES.forEach(function(sz){{
+        var btn=document.createElement('button');
+        btn.className='btn btn-ghost';
+        btn.style.cssText='font-size:12px;padding:6px 14px;';
+        btn.textContent=sz;
+        btn.onclick=function(){{
+          container.querySelectorAll('button').forEach(function(b){{b.style.background='';b.style.borderColor='';}});
+          btn.style.background='rgba(232,184,75,0.2)';btn.style.borderColor='var(--gold)';
+          _rsSize=sz;
+          document.getElementById('rsQtyGroup').style.display='block';
+          document.getElementById('rsQuickBtns').style.display='flex';
+          document.getElementById('rsSubmitBtn').disabled=false;
+        }};
+        container.appendChild(btn);
+      }});
+    }});
+  openModal('restockModal');
+}}
+function submitRestock(){{
+  if(!_rsSize){{showToast('Please select a size first');return;}}
+  var qi=document.getElementById('rsQtyInput');
+  var qty=qi?parseInt(qi.value):0;
+  if(!qty||qty<1){{showToast('Please enter a valid quantity');return;}}
+  fetch('/admin-panel/products/'+_rsPid+'/restock-size',{{
+    method:'POST',
+    headers:{{'Content-Type':'application/json'}},
+    body:JSON.stringify({{size:_rsSize,stock:qty}})
+  }}).then(function(r){{return r.json();}}).then(function(d){{
+    if(d.success){{
+      showToast('✅ Added '+qty+' to size '+_rsSize+'. New total: '+d.new_stock+' units!');
+      closeModal('restockModal');
+      setTimeout(function(){{location.reload();}},800);
+    }}else{{showToast('❌ Failed to update stock');}}
+  }});
+}}
+document.addEventListener('click',function(e){{
+  if(e.target.classList.contains('modal-overlay')&&e.target.classList.contains('open')){{
+    e.target.classList.remove('open');document.body.style.overflow='';
+  }}
+}});
+</script>
+
 </div></div>
 <script>
 function editInline(field, id, currentVal) {{
@@ -674,7 +908,7 @@ def admin_dashboard():
         <td><strong>{ls[1]}</strong></td>
         <td><span class="badge badge-{ls[2].lower()}">{ls[2]}</span></td>
         <td style="color:{'var(--red)' if ls[3]==0 else 'var(--gold)'};font-weight:700;">{ls[3]} {"(Out)" if ls[3]==0 else "left"}</td>
-        <td><a href="/admin-panel/products" class="btn btn-ghost" style="padding:4px 8px;font-size:11px;">Restock</a></td>
+        <td><button class="btn btn-ghost" style="padding:4px 8px;font-size:11px;" onclick="openRestockDirect({ls[0]},'{ls[1].replace(chr(39),chr(96))}','XS',{ls[3]})">📦 Restock</button></td>
     </tr>''' for ls in low_stock_items) if low_stock_items else '<tr><td colspan="4" style="color:var(--green);text-align:center;padding:20px;">✓ All products well stocked</td></tr>'
 
     # Build size alerts HTML
@@ -692,7 +926,7 @@ def admin_dashboard():
         <td><span class="badge badge-{cat2.lower()}">{cat2}</span></td>
         <td><span style="background:{bbg};color:{bclr};padding:2px 10px;border-radius:20px;font-size:11px;font-weight:700;">{sz2}</span></td>
         <td style="color:{clr};font-weight:700;font-size:12px;">{lbl}</td>
-        <td><button class="btn btn-green" style="padding:4px 10px;font-size:11px;" onclick="openRestockModal({pid2},'{pname2.replace(chr(39),chr(96))}','{sz2}',{stk2})">📦 Restock</button></td>
+        <td><button class="btn btn-green" style="padding:4px 10px;font-size:11px;" onclick="openRestockDirect({pid2},'{pname2.replace(chr(39),chr(96))}','{sz2}',{stk2})">📦 Restock</button></td>
     </tr>'''
     if not size_alerts_html:
         size_alerts_html = '<tr><td colspan="5" style="color:var(--green);text-align:center;padding:20px;">✓ All sizes well stocked</td></tr>'
@@ -773,71 +1007,6 @@ def admin_dashboard():
     </tr>''' for r in recent_orders)}</tbody></table>
   </div>
 </div>
-
-<!-- RESTOCK MODAL -->
-<div class="modal-overlay" id="restockModal">
-<div class="modal" style="max-width:420px;">
-  <h3>📦 Restock Size</h3>
-  <div style="background:rgba(232,184,75,0.08);border:1px solid rgba(232,184,75,0.2);border-radius:10px;padding:14px 16px;margin-bottom:20px;">
-    <div style="font-size:14px;font-weight:700;color:var(--white)" id="rsProdName">—</div>
-    <div style="font-size:12px;color:var(--gray);margin-top:4px;" id="rsSizeLabel">—</div>
-    <div style="font-size:12px;font-weight:600;margin-top:6px;" id="rsCurrentStock">—</div>
-  </div>
-  <div class="form-group">
-    <label class="form-label">New Stock Quantity</label>
-    <input type="number" id="rsQtyInput" class="form-input" min="0" placeholder="e.g. 20" value="10">
-  </div>
-  <div style="display:flex;gap:8px;margin-top:4px;flex-wrap:wrap;">
-    <button class="btn btn-ghost" style="font-size:12px;" onclick="document.getElementById('rsQtyInput').value=5">+5</button>
-    <button class="btn btn-ghost" style="font-size:12px;" onclick="document.getElementById('rsQtyInput').value=10">+10</button>
-    <button class="btn btn-ghost" style="font-size:12px;" onclick="document.getElementById('rsQtyInput').value=20">+20</button>
-    <button class="btn btn-ghost" style="font-size:12px;" onclick="document.getElementById('rsQtyInput').value=50">+50</button>
-  </div>
-  <div style="display:flex;gap:10px;margin-top:20px;">
-    <button class="btn btn-gold" style="flex:1;" onclick="submitRestock()">✅ Set Stock</button>
-    <button class="btn btn-ghost" onclick="closeModal('restockModal')">Cancel</button>
-  </div>
-</div></div>
-
-<script>
-function openModal(id){{document.getElementById(id).classList.add('open');document.body.style.overflow='hidden';}}
-function closeModal(id){{document.getElementById(id).classList.remove('open');document.body.style.overflow='';}}
-function showToast(msg){{var t=document.createElement('div');t.style.cssText='position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:#e8b84b;color:#000;padding:12px 28px;border-radius:40px;font-size:13px;font-weight:700;z-index:9999;';t.textContent=msg;document.body.appendChild(t);setTimeout(()=>t.remove(),3000);}}
-var _rsPid=null,_rsSize=null;
-function openRestockModal(pid,name,size,stock){{
-  _rsPid=pid;_rsSize=size;
-  var nm=document.getElementById('rsProdName');
-  var sl=document.getElementById('rsSizeLabel');
-  var sc=document.getElementById('rsCurrentStock');
-  var qi=document.getElementById('rsQtyInput');
-  if(nm)nm.textContent=name;
-  if(sl)sl.textContent='Size: '+size;
-  if(sc){{sc.textContent=stock===0?'🔴 Currently out of stock':'⚠️ Current stock: '+stock;sc.style.color=stock===0?'var(--red)':'var(--gold)';}}
-  if(qi)qi.value=10;
-  openModal('restockModal');
-}}
-function submitRestock(){{
-  var qi=document.getElementById('rsQtyInput');
-  var qty=qi?parseInt(qi.value):0;
-  if(!qty||qty<0){{showToast('Please enter a valid quantity');return;}}
-  fetch('/admin-panel/products/'+_rsPid+'/restock-size',{{
-    method:'POST',
-    headers:{{'Content-Type':'application/json'}},
-    body:JSON.stringify({{size:_rsSize,stock:qty}})
-  }}).then(function(r){{return r.json();}}).then(function(d){{
-    if(d.success){{
-      showToast('✅ '+_rsSize+' restocked to '+qty+' units!');
-      closeModal('restockModal');
-      setTimeout(function(){{location.reload();}},800);
-    }}else{{showToast('❌ Failed to update stock');}}
-  }});
-}}
-document.addEventListener('click',function(e){{
-  if(e.target.classList.contains('modal-overlay')&&e.target.classList.contains('open')){{
-    e.target.classList.remove('open');document.body.style.overflow='';
-  }}
-}});
-</script>
 
 <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 <script>
@@ -950,18 +1119,67 @@ def admin_products():
     conn = sqlite3.connect(STORE_DB)
     c = conn.cursor()
     if q:
-        c.execute('SELECT * FROM products WHERE name LIKE ? ORDER BY id DESC', (f'%{q}%',))
+        c.execute('SELECT * FROM products WHERE name LIKE ? ORDER BY name ASC, id ASC', (f'%{q}%',))
     elif cat:
-        c.execute('SELECT * FROM products WHERE category=? ORDER BY id DESC', (cat,))
+        c.execute('SELECT * FROM products WHERE category=? ORDER BY name ASC, id ASC', (cat,))
     else:
-        c.execute('SELECT * FROM products ORDER BY id DESC')
+        c.execute('SELECT * FROM products ORDER BY name ASC, id ASC')
+    rows = c.fetchall()
+
+    # Sync each product's stock column to SUM of its size stocks
+    for r in rows:
+        pid = r[0]
+        c.execute('SELECT SUM(stock) FROM product_size_stock WHERE product_id=?', (pid,))
+        size_sum = c.fetchone()[0]
+        if size_sum is not None:
+            c.execute('UPDATE products SET stock=? WHERE id=?', (size_sum, pid))
+    conn.commit()
+
+    # Re-fetch after sync so displayed values are accurate
+    if q:
+        c.execute('SELECT * FROM products WHERE name LIKE ? ORDER BY name ASC, id ASC', (f'%{q}%',))
+    elif cat:
+        c.execute('SELECT * FROM products WHERE category=? ORDER BY name ASC, id ASC', (cat,))
+    else:
+        c.execute('SELECT * FROM products ORDER BY name ASC, id ASC')
     rows = c.fetchall()
     conn.close()
 
-    rows_html = ''.join(f'''<tr id="prow-{r[0]}">
+    # Group rows by product name for accordion display
+    from collections import OrderedDict
+    groups = OrderedDict()
+    for r in rows:
+        name = r[1]
+        if name not in groups:
+            groups[name] = []
+        groups[name].append(r)
+
+    rows_html = ''
+    for name, variants in groups.items():
+        gid = f'grp-{abs(hash(name)) % 999999}'
+        total_stock = sum((v[7] if len(v)>7 else 0) for v in variants)
+        stock_color = 'color:var(--red);font-weight:700' if total_stock <= 5 else ''
+        multi = len(variants) > 1
+        # Folder/group header row
+        rows_html += f'''<tr id="hrow-{gid}" style="background:rgba(232,184,75,0.06);cursor:{'pointer' if multi else 'default'};" {'onclick="toggleGroup(\'' + gid + '\')"' if multi else ''}>
+        <td style="padding:8px;"><input type="checkbox" class="prod-chk" value="{variants[0][0]}" onchange="updateBulkBar()" style="width:16px;height:16px;accent-color:var(--gold);cursor:pointer;" onclick="event.stopPropagation()"></td>
+        <td style="font-family:'DM Mono',monospace;color:var(--gray);font-size:11px">{'📁' if multi else ('#'+str(variants[0][0]))}</td>
+        <td><strong>{name}</strong>{f'<span style="font-size:11px;background:rgba(232,184,75,0.15);color:var(--gold);padding:2px 8px;border-radius:20px;margin-left:8px;font-weight:700;">{len(variants)} styles</span>' if multi else f'<div style="font-size:11px;color:#888;margin-top:2px;">{variants[0][2] or ""}</div>'}</td>
+        <td><span class="badge badge-{variants[0][4].lower()}">{variants[0][4]}</span></td>
+        <td style="color:var(--gray);font-size:12px">{variants[0][5]}</td>
+        <td><span style="{stock_color}">{fmt(variants[0][3])}</span></td>
+        <td><span style="{stock_color}">{total_stock}{'⚠️' if total_stock<=5 else ''}</span></td>
+        <td>{'<span style="font-size:11px;color:var(--gray);">▶ Click to expand</span>' if multi else f'<button class="btn btn-ghost" style="font-size:11px;padding:5px 10px;" onclick="openRestockModal({variants[0][0]},\'{name.replace(chr(39),chr(96))}\',\'XS\',0)">📦 Restock</button>'}</td>
+        <td>{'<span style="font-size:11px;color:var(--gray);">'+str(len(variants))+' variants</span>' if multi else f'<button class="btn btn-ghost" style="font-size:11px;padding:5px 10px;" onclick="openEditModal({variants[0][0]},\'{variants[0][1].replace(chr(39), chr(96))}\',{variants[0][3]},{variants[0][7] if len(variants[0])>7 else 0},\'{variants[0][2] or ""}\',\'{variants[0][4]}\',\'{variants[0][5]}\')" >Edit</button><button class="btn btn-danger" style="font-size:11px;padding:5px 10px;margin-left:4px;" onclick="confirmDelete(\'Delete {variants[0][1].replace(chr(39), chr(96))}?\',\'/admin-panel/products/{variants[0][0]}/delete\')">Delete</button>'}</td>
+    </tr>'''
+        if multi:
+            for r in variants:
+                stock_val = r[7] if len(r)>7 else 0
+                sc = 'color:var(--red);font-weight:700' if stock_val<=5 else ''
+                rows_html += f'''<tr id="vrow-{gid}-{r[0]}" class="variant-row-{gid}" style="display:none;background:rgba(255,255,255,0.02);">
         <td style="padding:8px;"><input type="checkbox" class="prod-chk" value="{r[0]}" onchange="updateBulkBar()" style="width:16px;height:16px;accent-color:var(--gold);cursor:pointer;"></td>
-        <td style="font-family:'DM Mono',monospace;color:var(--gray);font-size:11px">#{r[0]}</td>
-        <td><strong>{r[1]}</strong><div style="font-size:11px;color:#888;margin-top:2px;max-width:180px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" title="{r[2]}">{r[2] or ''}</div></td>
+        <td style="font-family:'DM Mono',monospace;color:var(--gray);font-size:11px;padding-left:24px;">↳#{r[0]}</td>
+        <td><span style="font-size:12px;color:var(--gray);padding-left:16px;">{r[2] or '(no description)'}</span></td>
         <td><span class="badge badge-{r[4].lower()}">{r[4]}</span></td>
         <td style="color:var(--gray);font-size:12px">{r[5]}</td>
         <td>
@@ -975,18 +1193,19 @@ def admin_products():
         </td>
         <td>
           <div class="editable">
-            <span id="disp-stock-{r[0]}" style="{'color:var(--red);font-weight:700' if (r[7] if len(r)>7 else 0)<=5 else ''}">{r[7] if len(r)>7 else 0}{'⚠️' if (r[7] if len(r)>7 else 0)<=5 else ''}</span>
-            <button class="edit-btn" id="edit-btn-stock-{r[0]}" onclick="editInline('stock',{r[0]},{r[7] if len(r)>7 else 0})">✏️</button>
+            <span id="disp-stock-{r[0]}" style="{sc}">{stock_val}{'⚠️' if stock_val<=5 else ''}</span>
+            <button class="edit-btn" id="edit-btn-stock-{r[0]}" onclick="editInline('stock',{r[0]},{stock_val})">✏️</button>
             <input class="edit-input" id="inp-stock-{r[0]}" type="number" min="0">
             <button class="save-btn" id="save-btn-stock-{r[0]}" onclick="saveProd('stock',{r[0]})">Save</button>
             <button class="cancel-btn" id="cancel-btn-stock-{r[0]}" onclick="cancelInline('stock',{r[0]})">✕</button>
           </div>
         </td>
+        <td><button class="btn btn-ghost" style="font-size:11px;padding:5px 10px;" onclick="openRestockModal({r[0]},'{r[1].replace(chr(39),chr(96))}','XS',{stock_val})">📦 Restock</button></td>
         <td>
-          <button class="btn btn-ghost" style="font-size:11px;padding:5px 10px;" onclick="openEditModal({r[0]},'{r[1].replace("'","\\'")}',{r[3]},{r[7] if len(r)>7 else 0},'{r[2] or ''}','{r[4]}','{r[5]}')">Edit</button>
+          <button class="btn btn-ghost" style="font-size:11px;padding:5px 10px;" onclick="openEditModal({r[0]},'{r[1].replace(chr(39), chr(96))}',{r[3]},{stock_val},'{r[2] or ''}','{r[4]}','{r[5]}')">Edit</button>
           <button class="btn btn-danger" style="font-size:11px;padding:5px 10px;margin-left:4px;" onclick="confirmDelete('Delete {r[1].replace(chr(39), chr(96))}?','/admin-panel/products/{r[0]}/delete')">Delete</button>
         </td>
-    </tr>''' for r in rows)
+    </tr>'''
 
     content = f'''
 <div class="page-header">
@@ -1147,6 +1366,14 @@ def admin_products():
 
 <script>
 let _nameCheckTimer = null;
+function toggleGroup(gid) {{
+    var rows = document.querySelectorAll('.variant-row-' + gid);
+    var hrow = document.getElementById('hrow-' + gid);
+    var isOpen = rows.length > 0 && rows[0].style.display !== 'none';
+    rows.forEach(function(r) {{ r.style.display = isOpen ? 'none' : 'table-row'; }});
+    var arrow = hrow ? hrow.querySelector('span[style*="▶"]') : null;
+    if (arrow) arrow.textContent = isOpen ? '▶ Click to expand' : '▼ Click to collapse';
+}}
 function checkProductName(val) {{
     clearTimeout(_nameCheckTimer);
     if (!val.trim()) {{ hideVariantWarning(); return; }}
@@ -1524,13 +1751,21 @@ def admin_order_detail(oid):
         conn.commit()
     except: pass
     try:
-        c.execute('SELECT id,user_email,items,total,status,created_at,payment_method,cancelled_by FROM orders WHERE id=?', (oid,))
+        c.execute('ALTER TABLE orders ADD COLUMN payment_detail TEXT DEFAULT ""')
+        conn.commit()
+    except: pass
+    try:
+        c.execute('SELECT id,user_email,items,total,status,created_at,payment_method,cancelled_by,payment_detail FROM orders WHERE id=?', (oid,))
     except:
-        c.execute('SELECT id,user_email,items,total,status,created_at FROM orders WHERE id=?', (oid,))
+        try:
+            c.execute('SELECT id,user_email,items,total,status,created_at,payment_method,cancelled_by FROM orders WHERE id=?', (oid,))
+        except:
+            c.execute('SELECT id,user_email,items,total,status,created_at FROM orders WHERE id=?', (oid,))
     r = c.fetchone()
     conn.close()
     if not r: return redirect(url_for('admin_orders'))
     cancelled_by = r[7] if len(r) > 7 else ''
+    payment_detail = r[8] if len(r) > 8 else ''
     try:
         items = json.loads(r[2])
         if isinstance(items, str): items = json.loads(items)
@@ -1550,16 +1785,23 @@ def admin_order_detail(oid):
     items_html = ''.join(item_row(i) for i in items)
     STATUS_OPTIONS = ['confirmed','processing','shipped','delivered','cancelled']
 
-    # Status panel: locked if cancelled by user
+    # Status panel: locked if cancelled by user — with delete button
     if cancelled_by == 'customer':
         status_panel = f'''
 <div class="card" style="padding:24px;">
   <div class="card-title" style="margin-bottom:16px;">Update Status</div>
-  <div style="display:flex;flex-direction:column;align-items:center;gap:10px;padding:20px;background:rgba(255,71,87,0.06);border:1.5px solid rgba(255,71,87,0.2);border-radius:10px;">
+  <div style="display:flex;flex-direction:column;align-items:center;gap:10px;padding:20px;background:rgba(255,71,87,0.06);border:1.5px solid rgba(255,71,87,0.2);border-radius:10px;margin-bottom:16px;">
     <span style="font-size:32px;">🔒</span>
     <div style="font-weight:700;color:var(--red);font-size:14px;">Cancelled by User</div>
     <div style="font-size:12px;color:var(--gray);text-align:center;line-height:1.6;">This order was cancelled by the customer.<br>Status cannot be changed.</div>
   </div>
+  <form method="POST" action="/admin-panel/orders/{r[0]}/delete"
+        onsubmit="return confirm('Delete Order #{r[0]}? The customer will be notified. This cannot be undone.')">
+    <button type="submit" style="width:100%;padding:12px;background:rgba(255,71,87,0.12);color:var(--red);border:1.5px solid rgba(255,71,87,0.35);border-radius:8px;font-family:inherit;font-size:13px;font-weight:700;cursor:pointer;letter-spacing:0.3px;"
+      onmouseover="this.style.background='rgba(255,71,87,0.25)'" onmouseout="this.style.background='rgba(255,71,87,0.12)'">
+      🗑 Delete This Order
+    </button>
+  </form>
 </div>'''
     else:
         status_panel = f'''
@@ -1593,7 +1835,7 @@ def admin_order_detail(oid):
     '₿ Crypto'            if p in ('Crypto','crypto') else
     '💵 Cash on Delivery' if p in ('Cash on Delivery','cash','cash on delivery') else
     '💳 ' + (p or 'Card')
-)((r[6] if len(r)>6 else '') or 'Card')}</td></tr>
+)((r[6] if len(r)>6 else '') or 'Card')}{f'<br><span style="font-size:11px;color:var(--gray);font-weight:400;margin-top:3px;display:block;">{payment_detail}</span>' if payment_detail else ''}</td></tr>
   </table>
 </div>
 {status_panel}
@@ -1623,8 +1865,54 @@ def admin_update_order_status(oid):
     conn.commit(); conn.close()
     return redirect(request.referrer or url_for('admin_orders'))
 
-# ─────────────────────────────────────────
-# USERS
+
+@app.route('/admin-panel/orders/<int:oid>/delete', methods=['POST'])
+@admin_required
+def admin_delete_order(oid):
+    """Delete a cancelled-by-user order and notify the customer."""
+    conn = sqlite3.connect(STORE_DB)
+    c = conn.cursor()
+    try:
+        c.execute('SELECT user_email, total, cancelled_by FROM orders WHERE id=?', (oid,))
+        row = c.fetchone()
+    except:
+        row = None
+    if not row:
+        conn.close()
+        flash('Order not found.', 'error')
+        return redirect(url_for('admin_orders'))
+    user_email = row[0]
+    total = row[1]
+    cancelled_by = row[2] if len(row) > 2 else ''
+    if cancelled_by != 'customer':
+        conn.close()
+        flash('Only orders cancelled by the customer can be deleted.', 'error')
+        return redirect(url_for('admin_order_detail', oid=oid))
+    # Push in-app notification to the customer
+    try:
+        c.execute(
+            'INSERT INTO notifications (user_email, type, title, message, is_read, created_at) VALUES (?,?,?,?,0,?)',
+            (user_email, 'order',
+             f'Order #{oid} has been deleted',
+             f'Your cancelled Order #{oid} has been removed from our system by the store admin. '
+             f'We\'re sorry for any inconvenience. Feel free to shop again anytime!',
+             datetime.now().strftime('%Y-%m-%d %H:%M'))
+        )
+        conn.commit()
+    except Exception as e:
+        print(f'Notification error: {e}')
+    # Delete the order
+    c.execute('DELETE FROM orders WHERE id=?', (oid,))
+    conn.commit()
+    # Log to records
+    try:
+        c.execute('INSERT INTO admin_records (action, target, detail) VALUES (?,?,?)',
+                  ('delete', f'Order #{oid}', f'Deleted cancelled order #{oid} (cancelled by customer)'))
+        conn.commit()
+    except: pass
+    conn.close()
+    flash(f'Order #{oid} deleted. Customer has been notified.', 'success')
+    return redirect(url_for('admin_orders'))
 # ─────────────────────────────────────────
 @app.route('/admin-panel/users')
 @admin_required
@@ -1757,6 +2045,19 @@ def admin_delete_review(rid):
     return redirect(url_for('admin_reviews'))
 
 # ─────────────────────────────────────────
+# SIZE STOCKS FETCH API (for restock modal dropdown)
+# ─────────────────────────────────────────
+@app.route('/admin-panel/products/<int:pid>/size-stocks', methods=['GET'])
+@admin_required
+def admin_get_size_stocks(pid):
+    conn = sqlite3.connect(STORE_DB)
+    c = conn.cursor()
+    c.execute('SELECT size, stock FROM product_size_stock WHERE product_id=?', (pid,))
+    rows = c.fetchall()
+    conn.close()
+    sizes = {r[0]: r[1] for r in rows}
+    return jsonify({'success': True, 'sizes': sizes})
+
 # SIZE RESTOCK API
 # ─────────────────────────────────────────
 @app.route('/admin-panel/products/<int:pid>/restock-size', methods=['POST'])
@@ -1769,16 +2070,14 @@ def admin_restock_size(pid):
         return jsonify({'success': False, 'error': 'No size provided'})
     conn = sqlite3.connect(STORE_DB)
     c = conn.cursor()
-    # Get current size stock and product description
-    c.execute('SELECT stock FROM product_size_stock WHERE product_id=? AND size=?', (pid, size))
-    existing = c.fetchone()
-    current_stock = existing[0] if existing else 0
-    new_stock = current_stock + stock
     try:
-        if existing:
-            c.execute('UPDATE product_size_stock SET stock=? WHERE product_id=? AND size=?', (new_stock, pid, size))
-        else:
-            c.execute('INSERT INTO product_size_stock (product_id, size, stock) VALUES (?,?,?)', (pid, size, new_stock))
+        # Get current stock for this size and ADD to it
+        c.execute('SELECT stock FROM product_size_stock WHERE product_id=? AND size=?', (pid, size))
+        row = c.fetchone()
+        current = row[0] if row else 0
+        new_stock = current + stock
+        c.execute('INSERT OR REPLACE INTO product_size_stock (product_id, size, stock) VALUES (?,?,?)',
+                  (pid, size, new_stock))
     except Exception as e:
         conn.close()
         return jsonify({'success': False, 'error': str(e)})
@@ -1786,14 +2085,14 @@ def admin_restock_size(pid):
     c.execute('SELECT SUM(stock) FROM product_size_stock WHERE product_id=?', (pid,))
     total = c.fetchone()[0] or 0
     c.execute('UPDATE products SET stock=? WHERE id=?', (total, pid))
-    # Log to records — fetch name and description
+    # Log to records
     c.execute('SELECT name, description FROM products WHERE id=?', (pid,))
-    prod_row = c.fetchone() or ('Unknown', '')
-    pname = prod_row[0]
-    pdesc = prod_row[1] or ''
+    prow = c.fetchone() or ['Unknown', '']
+    pname = prow[0]
+    pdesc = prow[1] or ''
     try:
         c.execute('INSERT INTO admin_records (action, target, detail) VALUES (?,?,?)',
-                  ('restock', f'Product #{pid}', f'Restocked {pname} — {pdesc} Size {size}: {current_stock} → {new_stock} units'))
+                  ('restock', f'Product #{pid}', f'Restocked {pname}{(" — " + pdesc) if pdesc else ""} — Size {size}: added {stock} units (now {new_stock})'))
     except: pass
     conn.commit()
     conn.close()
@@ -1808,16 +2107,57 @@ def admin_restock_size(pid):
         nc = nconn.cursor()
         from datetime import datetime as _dt
         now = _dt.now().strftime('%Y-%m-%d %H:%M')
-        desc_part = f' — {pdesc}' if pdesc else ''
         for email in emails:
             nc.execute("INSERT INTO notifications (user_email, type, title, message, created_at) VALUES (?,?,?,?,?)",
                        (email, 'stock', f'📦 Back in Stock — {pname}',
-                        f'{pname}{desc_part} (Size {size}) has been restocked with {stock} units. Now {new_stock} available. Grab yours before it sells out!', now))
+                        f'{pname}{(" — " + pdesc) if pdesc else ""} (Size {size}) has been restocked with {stock} units. Grab yours before it sells out!', now))
         nconn.commit()
         nconn.close()
     except Exception as e:
         print(f'Restock notification error: {e}')
-    return jsonify({'success': True, 'stock': new_stock, 'total': total})
+    return jsonify({'success': True, 'stock': new_stock, 'total': total, 'new_stock': new_stock})
+
+# ─────────────────────────────────────────
+# ADMIN NOTIFICATIONS
+# ─────────────────────────────────────────
+@app.route('/admin-panel/notifications')
+@admin_required
+def admin_get_notifications():
+    conn = sqlite3.connect(STORE_DB)
+    c = conn.cursor()
+    try:
+        c.execute('SELECT id, type, title, message, is_read, created_at FROM admin_notifications ORDER BY id DESC LIMIT 50')
+        rows = c.fetchall()
+    except:
+        rows = []
+    conn.close()
+    notifs = [{'id': r[0], 'type': r[1], 'title': r[2], 'message': r[3], 'is_read': r[4], 'created_at': r[5]} for r in rows]
+    return jsonify({'notifications': notifs})
+
+@app.route('/admin-panel/notifications/count')
+@admin_required
+def admin_notif_count():
+    conn = sqlite3.connect(STORE_DB)
+    c = conn.cursor()
+    try:
+        c.execute('SELECT COUNT(*) FROM admin_notifications WHERE is_read=0')
+        count = c.fetchone()[0]
+    except:
+        count = 0
+    conn.close()
+    return jsonify({'count': count})
+
+@app.route('/admin-panel/notifications/mark-read', methods=['POST'])
+@admin_required
+def admin_notif_mark_read():
+    conn = sqlite3.connect(STORE_DB)
+    c = conn.cursor()
+    try:
+        c.execute('UPDATE admin_notifications SET is_read=1')
+        conn.commit()
+    except: pass
+    conn.close()
+    return jsonify({'success': True})
 
 # ─────────────────────────────────────────
 # RECORDS (Deletion + Action Log)

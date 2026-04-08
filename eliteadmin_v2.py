@@ -2076,8 +2076,14 @@ def admin_restock_size(pid):
         row = c.fetchone()
         current = row[0] if row else 0
         new_stock = current + stock
-        c.execute('INSERT OR REPLACE INTO product_size_stock (product_id, size, stock) VALUES (?,?,?)',
-                  (pid, size, new_stock))
+        if row:
+            # Row exists — just update it (works on both SQLite and PostgreSQL)
+            c.execute('UPDATE product_size_stock SET stock=? WHERE product_id=? AND size=?',
+                      (new_stock, pid, size))
+        else:
+            # Row doesn't exist — insert fresh
+            c.execute('INSERT INTO product_size_stock (product_id, size, stock) VALUES (?,?,?)',
+                      (pid, size, new_stock))
     except Exception as e:
         conn.close()
         return jsonify({'success': False, 'error': str(e)})

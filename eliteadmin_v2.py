@@ -250,6 +250,7 @@ button{font-family:'Inter',sans-serif;cursor:pointer;}
 .live-badge{display:flex;align-items:center;gap:8px;background:rgba(46,213,115,0.1);border:1px solid rgba(46,213,115,0.25);padding:6px 14px;border-radius:20px;font-size:12px;color:var(--green);font-weight:600;}
 .live-dot{width:7px;height:7px;border-radius:50%;background:var(--green);animation:pulse 1.5s infinite;}
 @keyframes pulse{0%,100%{opacity:1;}50%{opacity:0.4;}}
+@keyframes fadeIn{from{opacity:0;transform:translateY(-4px);}to{opacity:1;transform:translateY(0);}}
 .stats-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-bottom:32px;}
 .stat-card{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:20px 22px;position:relative;overflow:hidden;}
 .stat-card::before{content:'';position:absolute;top:0;right:0;width:60px;height:60px;border-radius:0 0 0 60px;opacity:0.15;}
@@ -848,7 +849,7 @@ def admin_dashboard():
     total_rev = cs.fetchone()[0]
     cs.execute("SELECT COUNT(*) FROM orders WHERE status='confirmed' OR status='processing'")
     pending = cs.fetchone()[0]
-    cs.execute('SELECT COUNT(*) FROM products WHERE stock <= 5')
+    cs.execute('SELECT COUNT(*) FROM products WHERE stock < 20')
     low_stock = cs.fetchone()[0]
     try:
         cs.execute('SELECT id,user_email,total,status,created_at,payment_method FROM orders ORDER BY id DESC LIMIT 8')
@@ -891,7 +892,18 @@ def admin_dashboard():
     # Low stock products (total)
     conn_ls = sqlite3.connect(STORE_DB)
     cls = conn_ls.cursor()
-    cls.execute('SELECT id, name, category, stock FROM products WHERE stock <= 5 ORDER BY stock ASC LIMIT 10')
+    # Sync each product's stock to the sum of its size stocks first
+    try:
+        cls.execute('SELECT DISTINCT product_id FROM product_size_stock')
+        pids = [r[0] for r in cls.fetchall()]
+        for pid in pids:
+            cls.execute('SELECT SUM(stock) FROM product_size_stock WHERE product_id=?', (pid,))
+            size_sum = cls.fetchone()[0]
+            if size_sum is not None:
+                cls.execute('UPDATE products SET stock=? WHERE id=?', (size_sum, pid))
+        conn_ls.commit()
+    except: pass
+    cls.execute('SELECT id, name, category, stock, description FROM products WHERE stock < 20 ORDER BY name ASC, stock ASC')
     low_stock_items = cls.fetchall()
 
     # Per-size stock alerts (stock <= 3)
@@ -904,12 +916,50 @@ def admin_dashboard():
     except: pass
     conn_ls.close()
 
-    low_stock_html = ''.join(f'''<tr>
-        <td><strong>{ls[1]}</strong></td>
-        <td><span class="badge badge-{ls[2].lower()}">{ls[2]}</span></td>
-        <td style="color:{'var(--red)' if ls[3]==0 else 'var(--gold)'};font-weight:700;">{ls[3]} {"(Out)" if ls[3]==0 else "left"}</td>
-        <td><button class="btn btn-ghost" style="padding:4px 8px;font-size:11px;" onclick="openRestockDirect({ls[0]},'{ls[1].replace(chr(39),chr(96))}','XS',{ls[3]})">📦 Restock</button></td>
-    </tr>''' for ls in low_stock_items) if low_stock_items else '<tr><td colspan="4" style="color:var(--green);text-align:center;padding:20px;">✓ All products well stocked</td></tr>'
+    # Group low stock items by product name for folder display
+    from collections import OrderedDict as _OD
+    ls_groups = _OD()
+    for ls in low_stock_items:
+        ls_groups.setdefault(ls[1], []).append(ls)
+
+    low_stock_html = ''
+    if ls_groups:
+        for ls_name, ls_variants in ls_groups.items():
+            multi = len(ls_variants) > 1
+            ls_gid = f'lsg-{abs(hash(ls_name)) % 999999}'
+            first = ls_variants[0]
+            total_ls_stock = sum(v[3] for v in ls_variants)
+            sc = 'color:var(--red);font-weight:700' if total_ls_stock == 0 else ('color:var(--gold);font-weight:700' if total_ls_stock < 20 else '')
+            if multi:
+                low_stock_html += f'''<tr style="background:rgba(232,184,75,0.04);cursor:pointer;" onclick="toggleLsGroup('{ls_gid}')">
+        <td><strong>{ls_name}</strong><div style="font-size:10px;color:var(--gray);margin-top:2px;">📁 {len(ls_variants)} styles</div></td>
+        <td><span class="badge badge-{first[2].lower()}">{first[2]}</span></td>
+        <td style="{sc}">{total_ls_stock} total <span id="lsarrow-{ls_gid}" style="font-size:10px;color:var(--gray);">▶ expand</span></td>
+        <td></td>
+    </tr>'''
+                for v in ls_variants:
+                    vsc = 'color:var(--red);font-weight:700' if v[3]==0 else 'color:var(--gold);font-weight:700'
+                    vdesc = v[4] or ''
+                    desc_html = f'<div style="font-size:10px;color:var(--gray);margin-top:2px;">{vdesc}</div>' if vdesc else ''
+                    low_stock_html += f'''<tr class="lsgroup-{ls_gid}" style="display:none;background:rgba(255,255,255,0.02);">
+        <td style="padding-left:24px;"><span style="color:var(--gray);font-size:11px;">↳</span> {ls_name}{desc_html}</td>
+        <td><span class="badge badge-{v[2].lower()}">{v[2]}</span></td>
+        <td style="{vsc}">{v[3]} {"(Out)" if v[3]==0 else "left"}</td>
+        <td><button class="btn btn-ghost" style="padding:4px 8px;font-size:11px;" onclick="event.stopPropagation();openRestockModal({v[0]},`{v[1].replace('`','&#96;')}`,`XS`,{v[3]})">📦 Restock</button></td>
+    </tr>'''
+            else:
+                v = ls_variants[0]
+                vsc = 'color:var(--red);font-weight:700' if v[3]==0 else 'color:var(--gold);font-weight:700'
+                vdesc = v[4] or ''
+                desc_html = f'<div style="font-size:10px;color:var(--gray);margin-top:2px;">{vdesc}</div>' if vdesc else ''
+                low_stock_html += f'''<tr>
+        <td><strong>{ls_name}</strong>{desc_html}</td>
+        <td><span class="badge badge-{v[2].lower()}">{v[2]}</span></td>
+        <td style="{vsc}">{v[3]} {"(Out)" if v[3]==0 else "left"}</td>
+        <td><button class="btn btn-ghost" style="padding:4px 8px;font-size:11px;" onclick="openRestockModal({v[0]},`{v[1].replace('`','&#96;')}`,`XS`,{v[3]})">📦 Restock</button></td>
+    </tr>'''
+    else:
+        low_stock_html = '<tr><td colspan="4" style="color:var(--green);text-align:center;padding:20px;">✓ All products well stocked</td></tr>'
 
     # Build size alerts HTML
     size_alerts_html = ''
@@ -959,7 +1009,7 @@ def admin_dashboard():
   <div class="stat-card red">
     <div class="stat-label">🛍️ Products</div>
     <div class="stat-value">{total_products}</div>
-    <div class="stat-sub" style="color:{{'var(--red)' if low_stock else 'var(--gray)'}}">{'⚠️ '+str(low_stock)+' low stock' if low_stock else 'All good'}</div>
+    <div class="stat-sub" style="color:{{'var(--red)' if low_stock else 'var(--gray)'}}">{'⚠️ '+str(low_stock)+' not well stocked' if low_stock else 'All good'}</div>
   </div>
 </div>
 
@@ -1064,6 +1114,15 @@ def admin_dashboard():
     }}
   }});
 }})();
+</script>
+<script>
+function toggleLsGroup(gid) {{
+  var rows = document.querySelectorAll('.lsgroup-' + gid);
+  var arrow = document.getElementById('lsarrow-' + gid);
+  var isOpen = rows.length > 0 && rows[0].style.display !== 'none';
+  rows.forEach(function(r) {{ r.style.display = isOpen ? 'none' : 'table-row'; }});
+  if (arrow) arrow.textContent = isOpen ? '▶ expand' : '▼ collapse';
+}}
 </script>'''
     return page(content, 'dashboard', 'Dashboard')
 
@@ -1286,12 +1345,24 @@ def admin_products():
           </div>
           <div class="form-group">
             <label class="form-label">Stock</label>
-            <input name="stock_1" type="number" value="10" class="form-input">
+            <input name="stock_1" type="number" value="0" class="form-input" style="color:var(--gold);" title="Auto-calculated from sizes above">
           </div>
         </div>
         <div class="form-group">
           <label class="form-label">Description / Style Details</label>
           <input name="desc_1" class="form-input" placeholder="e.g. White with pink print">
+        </div>
+        <div class="form-group">
+          <label class="form-label">Sizes <span style="font-size:10px;color:var(--gray);font-weight:400;text-transform:none;letter-spacing:0;">(tap a size to set its stock quantity)</span></label>
+          <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
+            <button type="button" data-variant="1" data-size="XS" onclick="toggleSizeInput(this.dataset.variant,this.dataset.size,this)"  style="padding:6px 14px;border-radius:6px;border:1px solid var(--border);background:var(--bg);color:var(--gray);font-size:12px;font-weight:600;cursor:pointer;transition:all 0.15s;">XS</button>
+            <button type="button" data-variant="1" data-size="S" onclick="toggleSizeInput(this.dataset.variant,this.dataset.size,this)"   style="padding:6px 14px;border-radius:6px;border:1px solid var(--border);background:var(--bg);color:var(--gray);font-size:12px;font-weight:600;cursor:pointer;transition:all 0.15s;">S</button>
+            <button type="button" data-variant="1" data-size="M" onclick="toggleSizeInput(this.dataset.variant,this.dataset.size,this)"   style="padding:6px 14px;border-radius:6px;border:1px solid var(--border);background:var(--bg);color:var(--gray);font-size:12px;font-weight:600;cursor:pointer;transition:all 0.15s;">M</button>
+            <button type="button" data-variant="1" data-size="L" onclick="toggleSizeInput(this.dataset.variant,this.dataset.size,this)"   style="padding:6px 14px;border-radius:6px;border:1px solid var(--border);background:var(--bg);color:var(--gray);font-size:12px;font-weight:600;cursor:pointer;transition:all 0.15s;">L</button>
+            <button type="button" data-variant="1" data-size="XL" onclick="toggleSizeInput(this.dataset.variant,this.dataset.size,this)"  style="padding:6px 14px;border-radius:6px;border:1px solid var(--border);background:var(--bg);color:var(--gray);font-size:12px;font-weight:600;cursor:pointer;transition:all 0.15s;">XL</button>
+            <button type="button" data-variant="1" data-size="XXL" onclick="toggleSizeInput(this.dataset.variant,this.dataset.size,this)" style="padding:6px 14px;border-radius:6px;border:1px solid var(--border);background:var(--bg);color:var(--gray);font-size:12px;font-weight:600;cursor:pointer;transition:all 0.15s;">XXL</button>
+          </div>
+          <div id="sizeInputs_1"></div>
         </div>
         <div class="form-group">
           <label class="form-label">Image</label>
@@ -1312,12 +1383,24 @@ def admin_products():
           </div>
           <div class="form-group">
             <label class="form-label">Stock</label>
-            <input name="stock_2" type="number" value="10" class="form-input">
+            <input name="stock_2" type="number" value="0" class="form-input" style="color:var(--gold);" title="Auto-calculated from sizes above">
           </div>
         </div>
         <div class="form-group">
           <label class="form-label">Description / Style Details</label>
           <input name="desc_2" class="form-input" placeholder="e.g. Black with gold print">
+        </div>
+        <div class="form-group">
+          <label class="form-label">Sizes <span style="font-size:10px;color:var(--gray);font-weight:400;text-transform:none;letter-spacing:0;">(tap a size to set its stock quantity)</span></label>
+          <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
+            <button type="button" data-variant="2" data-size="XS" onclick="toggleSizeInput(this.dataset.variant,this.dataset.size,this)"  style="padding:6px 14px;border-radius:6px;border:1px solid var(--border);background:var(--bg);color:var(--gray);font-size:12px;font-weight:600;cursor:pointer;transition:all 0.15s;">XS</button>
+            <button type="button" data-variant="2" data-size="S" onclick="toggleSizeInput(this.dataset.variant,this.dataset.size,this)"   style="padding:6px 14px;border-radius:6px;border:1px solid var(--border);background:var(--bg);color:var(--gray);font-size:12px;font-weight:600;cursor:pointer;transition:all 0.15s;">S</button>
+            <button type="button" data-variant="2" data-size="M" onclick="toggleSizeInput(this.dataset.variant,this.dataset.size,this)"   style="padding:6px 14px;border-radius:6px;border:1px solid var(--border);background:var(--bg);color:var(--gray);font-size:12px;font-weight:600;cursor:pointer;transition:all 0.15s;">M</button>
+            <button type="button" data-variant="2" data-size="L" onclick="toggleSizeInput(this.dataset.variant,this.dataset.size,this)"   style="padding:6px 14px;border-radius:6px;border:1px solid var(--border);background:var(--bg);color:var(--gray);font-size:12px;font-weight:600;cursor:pointer;transition:all 0.15s;">L</button>
+            <button type="button" data-variant="2" data-size="XL" onclick="toggleSizeInput(this.dataset.variant,this.dataset.size,this)"  style="padding:6px 14px;border-radius:6px;border:1px solid var(--border);background:var(--bg);color:var(--gray);font-size:12px;font-weight:600;cursor:pointer;transition:all 0.15s;">XL</button>
+            <button type="button" data-variant="2" data-size="XXL" onclick="toggleSizeInput(this.dataset.variant,this.dataset.size,this)" style="padding:6px 14px;border-radius:6px;border:1px solid var(--border);background:var(--bg);color:var(--gray);font-size:12px;font-weight:600;cursor:pointer;transition:all 0.15s;">XXL</button>
+          </div>
+          <div id="sizeInputs_2"></div>
         </div>
         <div class="form-group">
           <label class="form-label">Image</label>
@@ -1338,12 +1421,24 @@ def admin_products():
           </div>
           <div class="form-group">
             <label class="form-label">Stock</label>
-            <input name="stock_3" type="number" value="10" class="form-input">
+            <input name="stock_3" type="number" value="0" class="form-input" style="color:var(--gold);" title="Auto-calculated from sizes above">
           </div>
         </div>
         <div class="form-group">
           <label class="form-label">Description / Style Details</label>
           <input name="desc_3" class="form-input" placeholder="e.g. Red floral pattern">
+        </div>
+        <div class="form-group">
+          <label class="form-label">Sizes <span style="font-size:10px;color:var(--gray);font-weight:400;text-transform:none;letter-spacing:0;">(tap a size to set its stock quantity)</span></label>
+          <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
+            <button type="button" data-variant="3" data-size="XS" onclick="toggleSizeInput(this.dataset.variant,this.dataset.size,this)"  style="padding:6px 14px;border-radius:6px;border:1px solid var(--border);background:var(--bg);color:var(--gray);font-size:12px;font-weight:600;cursor:pointer;transition:all 0.15s;">XS</button>
+            <button type="button" data-variant="3" data-size="S" onclick="toggleSizeInput(this.dataset.variant,this.dataset.size,this)"   style="padding:6px 14px;border-radius:6px;border:1px solid var(--border);background:var(--bg);color:var(--gray);font-size:12px;font-weight:600;cursor:pointer;transition:all 0.15s;">S</button>
+            <button type="button" data-variant="3" data-size="M" onclick="toggleSizeInput(this.dataset.variant,this.dataset.size,this)"   style="padding:6px 14px;border-radius:6px;border:1px solid var(--border);background:var(--bg);color:var(--gray);font-size:12px;font-weight:600;cursor:pointer;transition:all 0.15s;">M</button>
+            <button type="button" data-variant="3" data-size="L" onclick="toggleSizeInput(this.dataset.variant,this.dataset.size,this)"   style="padding:6px 14px;border-radius:6px;border:1px solid var(--border);background:var(--bg);color:var(--gray);font-size:12px;font-weight:600;cursor:pointer;transition:all 0.15s;">L</button>
+            <button type="button" data-variant="3" data-size="XL" onclick="toggleSizeInput(this.dataset.variant,this.dataset.size,this)"  style="padding:6px 14px;border-radius:6px;border:1px solid var(--border);background:var(--bg);color:var(--gray);font-size:12px;font-weight:600;cursor:pointer;transition:all 0.15s;">XL</button>
+            <button type="button" data-variant="3" data-size="XXL" onclick="toggleSizeInput(this.dataset.variant,this.dataset.size,this)" style="padding:6px 14px;border-radius:6px;border:1px solid var(--border);background:var(--bg);color:var(--gray);font-size:12px;font-weight:600;cursor:pointer;transition:all 0.15s;">XXL</button>
+          </div>
+          <div id="sizeInputs_3"></div>
         </div>
         <div class="form-group">
           <label class="form-label">Image</label>
@@ -1416,6 +1511,67 @@ function resetAddModal() {{
     document.getElementById('addNameInput').value = '';
     document.getElementById('addSubmitBtn').textContent = 'Add Product';
     hideVariantWarning();
+    // Clear size buttons and inputs for all variants
+    [1,2,3].forEach(function(v) {{
+        var cont = document.getElementById('sizeInputs_' + v);
+        if (cont) cont.innerHTML = '';
+        // Reset size buttons style
+        var parent = cont ? cont.previousElementSibling : null;
+        if (parent) parent.querySelectorAll('button').forEach(function(b) {{
+            b.style.background = 'var(--bg)'; b.style.borderColor = 'var(--border)'; b.style.color = 'var(--gray)';
+        }});
+    }});
+}}
+var _activeSizes = {{}};
+function toggleSizeInput(variant, size, btn) {{
+    var key = variant + '_' + size;
+    var cont = document.getElementById('sizeInputs_' + variant);
+    var existing = document.getElementById('sizeRow_' + variant + '_' + size);
+    if (existing) {{
+        // Already open — close it and deactivate
+        existing.remove();
+        delete _activeSizes[key];
+        btn.style.background = 'var(--bg)'; btn.style.borderColor = 'var(--border)'; btn.style.color = 'var(--gray)';
+    }} else {{
+        // Open a stock input for this size
+        _activeSizes[key] = true;
+        btn.style.background = 'rgba(232,184,75,0.18)'; btn.style.borderColor = 'var(--gold)'; btn.style.color = 'var(--gold)';
+        var row = document.createElement('div');
+        row.id = 'sizeRow_' + variant + '_' + size;
+        row.style.cssText = 'display:flex;align-items:center;gap:10px;padding:8px 12px;background:rgba(232,184,75,0.06);border:1px solid rgba(232,184,75,0.2);border-radius:8px;margin-bottom:6px;animation:fadeIn 0.15s ease;';
+        var inp = document.createElement('input');
+        inp.type = 'number';
+        inp.name = 'size_stock_' + variant + '_' + size;
+        inp.min = '0';
+        inp.value = '0';
+        inp.style.cssText = 'padding:6px 10px;background:var(--bg);border:1px solid var(--border);border-radius:6px;color:var(--white);font-size:13px;width:90px;outline:none;';
+        inp.addEventListener('focus', function() {{ this.style.borderColor = 'var(--gold)'; }});
+        inp.addEventListener('blur',  function() {{ this.style.borderColor = 'var(--border)'; }});
+        inp.addEventListener('input', function() {{ updateSizeTotal(variant); }});
+        var lbl = document.createElement('span');
+        lbl.style.cssText = 'font-size:13px;font-weight:700;color:var(--gold);min-width:36px;';
+        lbl.textContent = size;
+        var units = document.createElement('span');
+        units.style.cssText = 'font-size:11px;color:var(--gray);';
+        units.textContent = 'units';
+        row.appendChild(lbl);
+        row.appendChild(inp);
+        row.appendChild(units);
+        cont.appendChild(row);
+        inp.focus();
+        updateSizeTotal(variant);
+    }}
+}}
+function updateSizeTotal(variant) {{
+    var total = 0;
+    var cont = document.getElementById('sizeInputs_' + variant);
+    if (cont) {{
+        cont.querySelectorAll('input[type=number]').forEach(function(i) {{
+            total += parseInt(i.value) || 0;
+        }});
+    }}
+    var stockField = document.querySelector('#vrow' + variant + ' input[name="stock_' + variant + '"]');
+    if (stockField) stockField.value = total;
 }}
 </script>
 
@@ -1516,6 +1672,34 @@ def admin_add_product_multi():
         if usd_price > 0:
             c.execute('INSERT INTO products (name,description,price,category,type,image,stock,created_at) VALUES (?,?,?,?,?,?,?,?)',
                 (name, desc, usd_price, category, ptype, image_data, stock, now))
+            # Save per-size stock entries
+            new_id = c.lastrowid if hasattr(c, 'lastrowid') else None
+            if new_id is None:
+                try:
+                    c.execute('SELECT id FROM products WHERE name=? AND description=? AND created_at=? ORDER BY id DESC LIMIT 1', (name, desc, now))
+                    row_id = c.fetchone()
+                    new_id = row_id[0] if row_id else None
+                except: pass
+            if new_id:
+                ALL_SIZES_ORDER = ['XS','S','M','L','XL','XXL']
+                total_size_stock = 0
+                for sz in ALL_SIZES_ORDER:
+                    field_name = f'size_stock_{i}_{sz}'
+                    sz_val = request.form.get(field_name)
+                    if sz_val is not None:
+                        sz_qty = int(sz_val or 0)
+                        if sz_qty > 0:
+                            try:
+                                c.execute('INSERT INTO product_size_stock (product_id, size, stock) VALUES (?,?,?) ON CONFLICT(product_id,size) DO UPDATE SET stock=excluded.stock',
+                                    (new_id, sz, sz_qty))
+                            except:
+                                try:
+                                    c.execute('INSERT OR REPLACE INTO product_size_stock (product_id, size, stock) VALUES (?,?,?)', (new_id, sz, sz_qty))
+                                except: pass
+                            total_size_stock += sz_qty
+                # If sizes were set, update the product's total stock to the sum of sizes
+                if total_size_stock > 0:
+                    c.execute('UPDATE products SET stock=? WHERE id=?', (total_size_stock, new_id))
     conn.commit(); conn.close()
     return redirect(url_for('admin_products'))
 
@@ -2054,8 +2238,33 @@ def admin_get_size_stocks(pid):
     c = conn.cursor()
     c.execute('SELECT size, stock FROM product_size_stock WHERE product_id=?', (pid,))
     rows = c.fetchall()
+    # Also get the product's total stock from products table
+    c.execute('SELECT stock FROM products WHERE id=?', (pid,))
+    prod_row = c.fetchone()
+    product_stock = prod_row[0] if prod_row else 0
     conn.close()
     sizes = {r[0]: r[1] for r in rows}
+    # If no size rows exist OR all sizes are 0, but product has stock,
+    # distribute that stock evenly across all sizes so the modal shows real numbers
+    ALL_SIZES = ['XS', 'S', 'M', 'L', 'XL', 'XXL']
+    total_in_sizes = sum(sizes.values()) if sizes else 0
+    if total_in_sizes == 0 and product_stock > 0:
+        per_size = product_stock // len(ALL_SIZES)
+        remainder = product_stock % len(ALL_SIZES)
+        # Seed the DB so restock adds on top of real values, not 0
+        conn2 = sqlite3.connect(STORE_DB)
+        c2 = conn2.cursor()
+        for i, sz in enumerate(ALL_SIZES):
+            sz_stock = per_size + (1 if i < remainder else 0)
+            sizes[sz] = sz_stock
+            try:
+                c2.execute('INSERT INTO product_size_stock (product_id, size, stock) VALUES (?,?,?)',
+                           (pid, sz, sz_stock))
+            except:
+                c2.execute('UPDATE product_size_stock SET stock=? WHERE product_id=? AND size=?',
+                           (sz_stock, pid, sz))
+        conn2.commit()
+        conn2.close()
     return jsonify({'success': True, 'sizes': sizes})
 
 # SIZE RESTOCK API

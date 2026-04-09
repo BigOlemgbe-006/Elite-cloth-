@@ -701,6 +701,7 @@ def group_products(products):
                 'stock': p['stock'],
                 'variant_count': 1,
                 'variants': [p],
+                'all_out_of_stock': p['stock'] == 0,
             }
             order.append(key)
         else:
@@ -711,6 +712,8 @@ def group_products(products):
                 groups[key]['price'] = p['price']
             # Sum stock
             groups[key]['stock'] += p['stock']
+        # Mark if every variant is out of stock
+        groups[key]['all_out_of_stock'] = groups[key]['stock'] == 0
 
     # After grouping, pick the BEST image for each card:
     # Priority: 1) http URL  2) base64 upload  3) empty
@@ -745,7 +748,12 @@ def get_product(pid):
     r = c.fetchone()
     conn.close()
     if r:
-        return {'id': r[0], 'name': r[1], 'description': r[2], 'price': r[3], 'category': r[4], 'image': r[5], 'stock': r[6]}
+        db_image = r[6] if len(r) > 6 else None
+        ptype = r[5] if len(r) > 5 else ''
+        image = db_image if db_image else get_product_image(r[1], ptype, r[4])
+        return {'id': r[0], 'name': r[1], 'description': r[2], 'price': r[3],
+                'category': r[4], 'type': ptype, 'image': image,
+                'stock': r[7] if len(r) > 7 else 0}
     return None
 
 STORE_STYLE = '''
@@ -2112,7 +2120,7 @@ TYPE_PRODUCTS_HTML = '''<!DOCTYPE html>
     {% if products %}
     <div class="products-grid">
         {% for p in products %}
-        <div class="product-card" {% if p.stock == 0 and p.variant_count <= 1 %}style="cursor:not-allowed;position:relative;opacity:0.85;"{% else %}onclick="window.location='/store/product/{{ p.id }}'" style="cursor:pointer;position:relative;"{% endif %} data-type="{{ p.type|lower }}" data-category="{{ p.category|lower }}">
+        <div class="product-card" {% if p.all_out_of_stock %}style="cursor:not-allowed;position:relative;opacity:0.85;"{% else %}onclick="window.location='/store/product/{{ p.id }}'" style="cursor:pointer;position:relative;"{% endif %} data-type="{{ p.type|lower }}" data-category="{{ p.category|lower }}">
             <button class="wish-btn" data-id="{{ p.id }}" onclick="event.stopPropagation();toggleWishlist({{ p.id }},'{{ p.name }}',{{ p.price }},'{{ p.image if p.image and p.image.startswith('http') else '' }}','{{ p.category }}')">🤍</button>
             <div class="product-img">
                 {% if p.image %}
@@ -2125,7 +2133,7 @@ TYPE_PRODUCTS_HTML = '''<!DOCTYPE html>
                     {{ emoji(p.category) }}
                 {% endif %}
                 <span class="product-category">{{ p.category }}</span>
-                {% if p.stock == 0 and p.variant_count <= 1 %}
+                {% if p.all_out_of_stock %}
                 <div style="position:absolute;inset:0;background:rgba(0,0,0,0.55);display:flex;align-items:center;justify-content:center;">
                     <span style="background:#dc2626;color:white;font-size:13px;font-weight:900;padding:8px 20px;border-radius:20px;letter-spacing:1.5px;">OUT OF STOCK</span>
                 </div>
@@ -2142,10 +2150,10 @@ TYPE_PRODUCTS_HTML = '''<!DOCTYPE html>
                 <div class="product-desc">{{ p.description }}</div>
                 <div class="product-footer">
                     <span class="product-price" data-usd="{{ p.price }}">{% if p.variant_count > 1 %}From {% endif %}${{ "%.2f"|format(p.price) }}</span>
-                    {% if p.variant_count > 1 %}
+                    {% if p.all_out_of_stock %}
+                    <button class="add-to-cart" disabled style="opacity:0.4;cursor:not-allowed;background:#dc2626;color:#fff;font-weight:900;letter-spacing:1px;">OUT OF STOCK</button>
+                    {% elif p.variant_count > 1 %}
                     <button class="add-to-cart" onclick="event.stopPropagation();window.location='/store/product/{{ p.id }}'" style="background:var(--black);color:var(--gold);">View Styles</button>
-                    {% elif p.stock == 0 %}
-                    <button class="add-to-cart" disabled style="opacity:0.4;cursor:not-allowed;background:#ccc;color:#666;">Out of Stock</button>
                     {% else %}
                     <button class="add-to-cart atc-btn" data-id="{{ p.id }}" data-name="{{ p.name|e }}" data-price="{{ p.price }}" data-emoji="{{ emoji(p.category) }}" onclick="event.stopPropagation();atcClick(this)">Add to Cart</button>
                     {% endif %}
@@ -2352,7 +2360,7 @@ HOME_HTML = '''<!DOCTYPE html>
     <h2 class="section-title">New <span>Arrivals</span></h2>
     <div class="products-grid" id="newArrivalsGrid">
         {% for p in new_arrivals %}
-        <div class="product-card" {% if p.stock == 0 and p.variant_count <= 1 %}style="cursor:not-allowed;position:relative;opacity:0.85;"{% else %}onclick="window.location='/store/product/{{ p.id }}'" style="cursor:pointer;position:relative;"{% endif %} data-type="{{ p.type|lower }}" data-category="{{ p.category|lower }}">
+        <div class="product-card" {% if p.all_out_of_stock %}style="cursor:not-allowed;position:relative;opacity:0.85;"{% else %}onclick="window.location='/store/product/{{ p.id }}'" style="cursor:pointer;position:relative;"{% endif %} data-type="{{ p.type|lower }}" data-category="{{ p.category|lower }}">
             <button class="wish-btn" data-id="{{ p.id }}" onclick="event.stopPropagation();toggleWishlist({{ p.id }},'{{ p.name }}',{{ p.price }},'{{ p.image if p.image and p.image.startswith('http') else '' }}','{{ p.category }}')">🤍</button>
             <div class="product-img">
                 {% if p.image and p.image.startswith('http') %}
@@ -2360,7 +2368,7 @@ HOME_HTML = '''<!DOCTYPE html>
                 {% else %}{{ emoji(p.category) }}{% endif %}
                 <span class="product-category">{{ p.category }}</span>
                 <span style="position:absolute;top:10px;left:10px;background:#e74c3c;color:white;font-size:10px;font-weight:700;padding:3px 8px;border-radius:20px;letter-spacing:0.5px;">NEW</span>
-                {% if p.stock == 0 and p.variant_count <= 1 %}
+                {% if p.all_out_of_stock %}
                 <div style="position:absolute;inset:0;background:rgba(0,0,0,0.55);display:flex;align-items:center;justify-content:center;">
                     <span style="background:#dc2626;color:white;font-size:13px;font-weight:900;padding:8px 20px;border-radius:20px;letter-spacing:1.5px;">OUT OF STOCK</span>
                 </div>
@@ -2373,10 +2381,10 @@ HOME_HTML = '''<!DOCTYPE html>
                 <div class="product-desc">{{ p.description }}</div>
                 <div class="product-footer">
                     <span class="product-price" data-usd="{{ p.price }}">{% if p.variant_count > 1 %}From {% endif %}${{ "%.2f"|format(p.price) }}</span>
-                    {% if p.variant_count > 1 %}
+                    {% if p.all_out_of_stock %}
+                    <button class="add-to-cart" disabled style="opacity:0.4;cursor:not-allowed;background:#dc2626;color:#fff;font-weight:900;letter-spacing:1px;">OUT OF STOCK</button>
+                    {% elif p.variant_count > 1 %}
                     <button class="add-to-cart" onclick="event.stopPropagation();window.location='/store/product/{{ p.id }}'" style="background:var(--black);color:var(--gold);">View Styles</button>
-                    {% elif p.stock == 0 %}
-                    <button class="add-to-cart" disabled style="opacity:0.4;cursor:not-allowed;background:#ccc;color:#666;">Out of Stock</button>
                     {% else %}
                     <button class="add-to-cart atc-btn" data-id="{{ p.id }}" data-name="{{ p.name|e }}" data-price="{{ p.price }}" data-emoji="{{ emoji(p.category) }}" onclick="event.stopPropagation();atcClick(this)">Add to Cart</button>
                     {% endif %}
@@ -2402,7 +2410,7 @@ HOME_HTML = '''<!DOCTYPE html>
 
     <div class="products-grid">
         {% for p in products %}
-        <div class="product-card" {% if p.stock == 0 and p.variant_count <= 1 %}style="cursor:not-allowed;position:relative;opacity:0.85;"{% else %}onclick="window.location='/store/product/{{ p.id }}'" style="cursor:pointer;position:relative;"{% endif %} data-type="{{ p.type|lower }}" data-category="{{ p.category|lower }}">
+        <div class="product-card" {% if p.all_out_of_stock %}style="cursor:not-allowed;position:relative;opacity:0.85;"{% else %}onclick="window.location='/store/product/{{ p.id }}'" style="cursor:pointer;position:relative;"{% endif %} data-type="{{ p.type|lower }}" data-category="{{ p.category|lower }}">
             <button class="wish-btn" data-id="{{ p.id }}" onclick="event.stopPropagation();toggleWishlist({{ p.id }},'{{ p.name }}',{{ p.price }},'{{ p.image if p.image and p.image.startswith('http') else '' }}','{{ p.category }}')">🤍</button>
             <div class="product-img">
                 {% if p.image %}
@@ -2415,7 +2423,7 @@ HOME_HTML = '''<!DOCTYPE html>
                     {{ emoji(p.category) }}
                 {% endif %}
                 <span class="product-category">{{ p.category }}</span>
-                {% if p.stock == 0 and p.variant_count <= 1 %}
+                {% if p.all_out_of_stock %}
                 <div style="position:absolute;inset:0;background:rgba(0,0,0,0.55);display:flex;align-items:center;justify-content:center;">
                     <span style="background:#dc2626;color:white;font-size:13px;font-weight:900;padding:8px 20px;border-radius:20px;letter-spacing:1.5px;">OUT OF STOCK</span>
                 </div>
@@ -2434,10 +2442,10 @@ HOME_HTML = '''<!DOCTYPE html>
                 <div class="product-desc">{{ p.description }}</div>
                 <div class="product-footer">
                     <span class="product-price" data-usd="{{ p.price }}">{% if p.variant_count > 1 %}From {% endif %}${{ "%.2f"|format(p.price) }}</span>
-                    {% if p.variant_count > 1 %}
+                    {% if p.all_out_of_stock %}
+                    <button class="add-to-cart" disabled style="opacity:0.4;cursor:not-allowed;background:#dc2626;color:#fff;font-weight:900;letter-spacing:1px;">OUT OF STOCK</button>
+                    {% elif p.variant_count > 1 %}
                     <button class="add-to-cart" onclick="event.stopPropagation();window.location='/store/product/{{ p.id }}'" style="background:var(--black);color:var(--gold);">View Styles</button>
-                    {% elif p.stock == 0 %}
-                    <button class="add-to-cart" disabled style="opacity:0.4;cursor:not-allowed;background:#ccc;color:#666;">Out of Stock</button>
                     {% else %}
                     <button class="add-to-cart atc-btn" data-id="{{ p.id }}" data-name="{{ p.name|e }}" data-price="{{ p.price }}" data-emoji="{{ emoji(p.category) }}" onclick="event.stopPropagation();atcClick(this)">Add to Cart</button>
                     {% endif %}
@@ -3388,7 +3396,7 @@ PRODUCT_DETAIL_HTML = '''<!DOCTYPE html>
     <h2>More <span style="color:var(--gold)">{{ p.type }}</span> You May Like</h2>
     <div class="products-grid">
         {% for r in related %}
-        <div class="product-card" {% if r.stock is defined and r.stock == 0 and (r.variant_count is not defined or r.variant_count <= 1) %}style="cursor:not-allowed;position:relative;opacity:0.85;"{% else %}onclick="window.location='/store/product/{{ r.id }}'" style="cursor:pointer;position:relative;"{% endif %}>
+        <div class="product-card" {% if r.all_out_of_stock is defined and r.all_out_of_stock %}style="cursor:not-allowed;position:relative;opacity:0.85;"{% else %}onclick="window.location='/store/product/{{ r.id }}'" style="cursor:pointer;position:relative;"{% endif %}>
             <div class="product-img">
                 {% if r.image %}
                     {% if r.image.startswith('http') %}
@@ -3398,7 +3406,7 @@ PRODUCT_DETAIL_HTML = '''<!DOCTYPE html>
                     {% endif %}
                 {% else %}{{ emoji(r.category) }}{% endif %}
                 <span class="product-category">{{ r.category }}</span>
-                {% if r.stock is defined and r.stock == 0 and (r.variant_count is not defined or r.variant_count <= 1) %}
+                {% if r.all_out_of_stock is defined and r.all_out_of_stock %}
                 <div style="position:absolute;inset:0;background:rgba(0,0,0,0.55);display:flex;align-items:center;justify-content:center;">
                     <span style="background:#dc2626;color:white;font-size:13px;font-weight:900;padding:8px 20px;border-radius:20px;letter-spacing:1.5px;">OUT OF STOCK</span>
                 </div>
@@ -3411,7 +3419,9 @@ PRODUCT_DETAIL_HTML = '''<!DOCTYPE html>
                 <div class="product-desc">{{ r.description }}</div>
                 <div class="product-footer">
                     <span class="product-price" data-usd="{{ r.price }}">{% if r.variant_count is defined and r.variant_count > 1 %}From {% endif %}${{ "%.2f"|format(r.price) }}</span>
-                    {% if r.variant_count is defined and r.variant_count > 1 %}
+                    {% if r.all_out_of_stock is defined and r.all_out_of_stock %}
+                    <button class="add-to-cart" disabled style="opacity:0.4;cursor:not-allowed;background:#dc2626;color:#fff;font-weight:900;letter-spacing:1px;">OUT OF STOCK</button>
+                    {% elif r.variant_count is defined and r.variant_count > 1 %}
                     <button class="add-to-cart" onclick="event.stopPropagation();window.location='/store/product/{{ r.id }}'" style="background:var(--black);color:var(--gold);">View Styles</button>
                     {% elif r.stock is defined and r.stock == 0 %}
                     <button class="add-to-cart" disabled style="opacity:0.4;cursor:not-allowed;background:#ccc;color:#666;">Out of Stock</button>
@@ -3656,6 +3666,14 @@ loadSizeStock({{ p.id }});
 def store_product_detail(pid):
     conn = sqlite3.connect(STORE_DB)
     c = conn.cursor()
+    # Sync this product's stock from size table first (if it has size rows)
+    try:
+        c.execute('SELECT SUM(stock) FROM product_size_stock WHERE product_id=?', (pid,))
+        size_sum = c.fetchone()[0]
+        if size_sum is not None:
+            c.execute('UPDATE products SET stock=? WHERE id=?', (size_sum, pid))
+            conn.commit()
+    except: pass
     c.execute('SELECT * FROM products WHERE id = ?', (pid,))
     r = c.fetchone()
     if not r:
@@ -4285,12 +4303,13 @@ def store_cancel_order(oid):
                     try:
                         c.execute('UPDATE product_size_stock SET stock = stock + ? WHERE product_id=? AND size=?', (qty, item_id, item_size))
                     except: pass
-                # Resync products.stock to SUM of all sizes
-                c.execute('SELECT SUM(stock) FROM product_size_stock WHERE product_id=?', (item_id,))
-                size_total = c.fetchone()[0]
-                if size_total is not None:
-                    c.execute('UPDATE products SET stock=? WHERE id=?', (size_total, item_id))
+                    # Resync products.stock to SUM of all sizes (only when size-based)
+                    c.execute('SELECT SUM(stock) FROM product_size_stock WHERE product_id=?', (item_id,))
+                    size_total = c.fetchone()[0]
+                    if size_total is not None:
+                        c.execute('UPDATE products SET stock=? WHERE id=?', (size_total, item_id))
                 else:
+                    # No size — restore directly to products.stock
                     c.execute('UPDATE products SET stock = stock + ? WHERE id = ?', (qty, item_id))
     except Exception as e:
         print(f'Stock restore error: {e}')
@@ -4320,7 +4339,7 @@ def store_cancel_order(oid):
         ac.execute(
             'INSERT INTO admin_notifications (type, title, message, is_read, created_at) VALUES (?,?,?,0,?)',
             ('cancel', f'❌ Order #{oid} Cancelled',
-             f'Customer {session.get("user","?")} cancelled Order #{oid}. Items restocked: {item_summary}', now2)
+             f'Customer {session.get("user","?")} cancelled Order #{oid}. Items restocked: {item_summary}. Product sizes have been restocked back.', now2)
         )
         aconn.commit()
         aconn.close()
@@ -4370,12 +4389,13 @@ def store_checkout():
                     try:
                         c.execute('UPDATE product_size_stock SET stock = MAX(0, stock - ?) WHERE product_id=? AND size=?', (qty, item_id, item_size))
                     except: pass
-                # Resync products.stock to SUM of all sizes
-                c.execute('SELECT SUM(stock) FROM product_size_stock WHERE product_id=?', (item_id,))
-                size_total = c.fetchone()[0]
-                if size_total is not None:
-                    c.execute('UPDATE products SET stock=? WHERE id=?', (size_total, item_id))
+                    # Resync products.stock to SUM of all sizes (only for size-based items)
+                    c.execute('SELECT SUM(stock) FROM product_size_stock WHERE product_id=?', (item_id,))
+                    size_total = c.fetchone()[0]
+                    if size_total is not None:
+                        c.execute('UPDATE products SET stock=? WHERE id=?', (size_total, item_id))
                 else:
+                    # No size — deduct directly from products.stock only
                     c.execute('UPDATE products SET stock = MAX(0, stock - ?) WHERE id = ?', (qty, item_id))
     except Exception as e:
         print(f'Stock reduction error: {e}')

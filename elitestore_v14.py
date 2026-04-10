@@ -2914,12 +2914,15 @@ TRACKING_HTML = '''<!DOCTYPE html>
         <div class="lbl">Items in this order</div>
         {% for item in order.order_items %}
         <div class="order-item-row">
-          <span>{{item.name}} × {{item.qty}}</span>
-          <span style="font-weight:700;color:var(--gold);">${{"%.2f"|format(item.price * item.qty)}}</span>
+          <span>
+            {{item.name}} × {{item.qty}}
+            <div style="font-size:11px;color:#888;font-weight:400;margin-top:2px;">{% if item.size %}Size: {{ item.size }}{% endif %}{% if item.size and item.desc %} · {% endif %}{% if item.desc %}{{ item.desc }}{% endif %}</div>
+          </span>
+          <span style="font-weight:700;color:var(--gold);" data-usd="{{ item.price * item.qty }}">${{ "%.2f"|format(item.price * item.qty) }}</span>
         </div>
         {% endfor %}
         <div style="border-top:1px solid #ddd;margin-top:10px;padding-top:10px;display:flex;justify-content:space-between;font-weight:700;">
-          <span>Total</span><span style="color:var(--gold);">${{"%.2f"|format(order.total)}}</span>
+          <span>Total</span><span style="color:var(--gold);" data-usd="{{ order.total }}">${{ "%.2f"|format(order.total) }}</span>
         </div>
       </div>
       <div style="margin-top:16px;font-size:12px;color:var(--gray);text-align:center;">Ordered on {{order.created_at}}</div>
@@ -2928,12 +2931,36 @@ TRACKING_HTML = '''<!DOCTYPE html>
   <a href="/store" class="btn-gold" style="display:inline-block;margin-top:8px;">Continue Shopping</a>
 </div>
 <script>
+  // Apply correct currency BEFORE paint to avoid $ flash
+  (function() {
+    const RATES = {USD:1,NGN:1600,GBP:0.79,EUR:0.92,GHS:15.5};
+    const SYMBOLS = {USD:'$',NGN:'₦',GBP:'£',EUR:'€',GHS:'₵'};
+    const saved = JSON.parse(localStorage.getItem('elite_settings') || '{}');
+    const cur = saved.currency || 'USD';
+    const rate = RATES[cur] || 1;
+    const sym = SYMBOLS[cur] || '$';
+    function convertPrices() {
+      document.querySelectorAll('[data-usd]').forEach(function(el) {
+        const usd = parseFloat(el.getAttribute('data-usd'));
+        const val = usd * rate;
+        el.textContent = rate >= 100 ? sym + val.toLocaleString(undefined,{maximumFractionDigits:0}) : sym + val.toFixed(2);
+        el.style.visibility = 'visible';
+      });
+    }
+    // Hide all price elements immediately so $ never shows
+    document.querySelectorAll('[data-usd]').forEach(function(el) { el.style.visibility = 'hidden'; });
+    // Run immediately and again after DOM ready to catch all elements
+    document.addEventListener('DOMContentLoaded', convertPrices);
+    if (document.readyState !== 'loading') convertPrices();
+  })();
   // Animate progress bar
   const steps = ['confirmed','processing','shipped','delivered'];
   const status = '{{order.status}}';
   const idx = steps.indexOf(status);
   const pct = idx <= 0 ? 0 : (idx / 3) * 80;
-  document.getElementById('progressFill').style.width = pct + '%';
+  document.addEventListener('DOMContentLoaded', function() {
+    document.getElementById('progressFill').style.width = pct + '%';
+  });
 </script>
 </body></html>'''
 
@@ -3252,6 +3279,10 @@ PRODUCT_DETAIL_HTML = '''<!DOCTYPE html>
     </div>
     <button class="cart-btn" onclick="openCart()">🛒 Cart <span class="cart-count">0</span></button>
 </nav>
+
+<div style="padding:12px 40px 0;">
+    <button onclick="history.back()" style="display:inline-flex;align-items:center;gap:7px;background:none;border:1.5px solid #ddd;border-radius:8px;padding:8px 16px;font-size:13px;font-weight:600;cursor:pointer;color:var(--black);font-family:'DM Sans',sans-serif;transition:all 0.15s;" onmouseover="this.style.background='#f5f5f0';this.style.borderColor='#bbb'" onmouseout="this.style.background='none';this.style.borderColor='#ddd'">← Back</button>
+</div>
 
 <div class="breadcrumb">
     <a href="/store">Home</a><span>›</span>

@@ -324,12 +324,13 @@ select.form-input{cursor:pointer;}
 def sidebar(active='dashboard'):
     cur = session.get('currency', 'USD')
     items = [
-        ('dashboard', '📊', 'Dashboard', '/admin-panel'),
-        ('products',  '🛍️', 'Products',  '/admin-panel/products'),
-        ('orders',    '📦', 'Orders',    '/admin-panel/orders'),
-        ('users',     '👥', 'Users',     '/admin-panel/users'),
-        ('reviews',   '⭐', 'Reviews',   '/admin-panel/reviews'),
-        ('records',   '🗂️', 'Records',   '/admin-panel/records'),
+        ('dashboard',  '📊', 'Dashboard',  '/admin-panel'),
+        ('products',   '🛍️', 'Products',   '/admin-panel/products'),
+        ('orders',     '📦', 'Orders',     '/admin-panel/orders'),
+        ('users',      '👥', 'Users',      '/admin-panel/users'),
+        ('analytics',  '📈', 'Analytics',  '/admin-panel/analytics'),
+        ('reviews',    '⭐', 'Reviews',    '/admin-panel/reviews'),
+        ('records',    '🗂️', 'Records',    '/admin-panel/records'),
     ]
     nav = ''
     for k,icon,label,url in items:
@@ -525,7 +526,7 @@ function openRestockModal(pid,name,size,stock){{
         var btn=document.createElement('button');
         btn.className='btn btn-ghost';
         btn.style.cssText='font-size:12px;padding:6px 14px;display:flex;flex-direction:column;align-items:center;gap:2px;min-width:52px;';
-        btn.innerHTML='<span style="font-weight:700;font-size:13px;">'+sz+'</span><span style="font-size:10px;color:'+(stk===0?'var(--red)':'var(--gold)')+';">'+(stk===0?'0 ⚠':stk)+' left</span>';
+        btn.innerHTML='<span style="font-weight:700;font-size:13px;">'+sz+'</span><span style="font-size:10px;color:'+(stk===0?'var(--red)':(stk>=15?'var(--green)':'var(--gold)'))+';font-weight:700;">'+(stk===0?'0 ⚠':stk)+' left</span>';
         btn.onclick=function(){{
           // Deselect all
           container.querySelectorAll('button').forEach(function(b){{b.style.background='';b.style.borderColor='';b.style.color='';}});
@@ -537,7 +538,7 @@ function openRestockModal(pid,name,size,stock){{
           document.getElementById('rsSelectedSizeName').textContent=sz;
           var sc=document.getElementById('rsCurrentStock');
           sc.textContent=stk===0?'🔴 Out of stock':'⚠️ '+stk+' units';
-          sc.style.color=stk===0?'var(--red)':'var(--gold)';
+          sc.style.color=stk===0?'var(--red)':(stk>=15?'var(--green)':'var(--gold)');
           document.getElementById('rsSelectedSizeInfo').style.display='block';
           document.getElementById('rsQtyGroup').style.display='block';
           document.getElementById('rsQuickBtns').style.display='flex';
@@ -1045,7 +1046,7 @@ def admin_dashboard():
 
 <div style="display:grid;grid-template-columns:1fr 1fr;gap:20px;margin-bottom:20px;">
   <div class="card">
-    <div class="card-header"><div class="card-title">⚠️ Low Stock Alerts</div><a href="/admin-panel/products" class="btn btn-ghost">View All</a></div>
+    <div class="card-header"><div class="card-title">⚠️ Low Stock Alerts</div><a href="/admin-panel/products?filter=low_stock" class="btn btn-ghost">View All</a></div>
     <table><thead><tr><th>Product</th><th>Category</th><th>Stock</th><th>Action</th></tr></thead>
     <tbody>{low_stock_html}</tbody></table>
   </div>
@@ -1179,12 +1180,15 @@ def set_currency():
 def admin_products():
     q = request.args.get('q','').strip()
     cat = request.args.get('cat','')
+    low_stock_only = request.args.get('filter') == 'low_stock'
     conn = sqlite3.connect(STORE_DB)
     c = conn.cursor()
     if q:
         c.execute('SELECT * FROM products WHERE name LIKE ? ORDER BY name ASC, id ASC', (f'%{q}%',))
     elif cat:
         c.execute('SELECT * FROM products WHERE category=? ORDER BY name ASC, id ASC', (cat,))
+    elif low_stock_only:
+        c.execute('SELECT * FROM products WHERE stock < 20 ORDER BY stock ASC, name ASC')
     else:
         c.execute('SELECT * FROM products ORDER BY name ASC, id ASC')
     rows = c.fetchall()
@@ -1203,6 +1207,8 @@ def admin_products():
         c.execute('SELECT * FROM products WHERE name LIKE ? ORDER BY name ASC, id ASC', (f'%{q}%',))
     elif cat:
         c.execute('SELECT * FROM products WHERE category=? ORDER BY name ASC, id ASC', (cat,))
+    elif low_stock_only:
+        c.execute('SELECT * FROM products WHERE stock < 20 ORDER BY stock ASC, name ASC')
     else:
         c.execute('SELECT * FROM products ORDER BY name ASC, id ASC')
     rows = c.fetchall()
@@ -1218,7 +1224,9 @@ def admin_products():
         groups[name].append(r)
 
     rows_html = ''
+    row_num = 0
     for name, variants in groups.items():
+        row_num += 1
         gid = f'grp-{abs(hash(name)) % 999999}'
         total_stock = sum((v[7] if len(v)>7 else 0) for v in variants)
         stock_color = 'color:var(--red);font-weight:700' if total_stock <= 5 else ''
@@ -1226,7 +1234,7 @@ def admin_products():
         # Folder/group header row
         rows_html += f'''<tr id="hrow-{gid}" style="background:rgba(232,184,75,0.06);cursor:{'pointer' if multi else 'default'};" {'onclick="toggleGroup(\'' + gid + '\')"' if multi else ''}>
         <td style="padding:8px;"><input type="checkbox" class="prod-chk" value="{variants[0][0]}" onchange="updateBulkBar()" style="width:16px;height:16px;accent-color:var(--gold);cursor:pointer;" onclick="event.stopPropagation()"></td>
-        <td style="font-family:'DM Mono',monospace;color:var(--gray);font-size:11px">{'📁' if multi else ('#'+str(variants[0][0]))}</td>
+        <td style="font-family:'DM Mono',monospace;color:var(--gray);font-size:11px">{'📁' if multi else str(row_num)}</td>
         <td><strong>{name}</strong>{f'<span style="font-size:11px;background:rgba(232,184,75,0.15);color:var(--gold);padding:2px 8px;border-radius:20px;margin-left:8px;font-weight:700;">{len(variants)} styles</span>' if multi else f'<div style="font-size:11px;color:#888;margin-top:2px;">{variants[0][2] or ""}</div>'}</td>
         <td><span class="badge badge-{variants[0][4].lower()}">{variants[0][4]}</span></td>
         <td style="color:var(--gray);font-size:12px">{variants[0][5]}</td>
@@ -1236,15 +1244,16 @@ def admin_products():
         <td>{'<span style="font-size:11px;color:var(--gray);">'+str(len(variants))+' variants</span>' if multi else f'<button class="btn btn-ghost" style="font-size:11px;padding:5px 10px;" onclick="openEditModal({variants[0][0]},\'{variants[0][1].replace(chr(39), chr(96))}\',{variants[0][3]},{variants[0][7] if len(variants[0])>7 else 0},\'{variants[0][2] or ""}\',\'{variants[0][4]}\',\'{variants[0][5]}\')" >Edit</button><button class="btn btn-danger" style="font-size:11px;padding:5px 10px;margin-left:4px;" onclick="confirmDelete(\'Delete {variants[0][1].replace(chr(39), chr(96))}?\',\'/admin-panel/products/{variants[0][0]}/delete\')">Delete</button>'}</td>
     </tr>'''
         if multi:
-            for r in variants:
+            for v_idx, r in enumerate(variants, 1):
                 stock_val = r[7] if len(r)>7 else 0
                 sc = 'color:var(--red);font-weight:700' if stock_val<=5 else ''
                 rows_html += f'''<tr id="vrow-{gid}-{r[0]}" class="variant-row-{gid}" style="display:none;background:rgba(255,255,255,0.02);">
         <td style="padding:8px;"><input type="checkbox" class="prod-chk" value="{r[0]}" onchange="updateBulkBar()" style="width:16px;height:16px;accent-color:var(--gold);cursor:pointer;"></td>
-        <td style="font-family:'DM Mono',monospace;color:var(--gray);font-size:11px;padding-left:24px;">↳#{r[0]}</td>
+        <td style="font-family:'DM Mono',monospace;color:var(--gray);font-size:11px;padding-left:24px;">↳{row_num}.{v_idx}</td>
         <td><span style="font-size:12px;color:var(--gray);padding-left:16px;">{r[2] or '(no description)'}</span></td>
         <td><span class="badge badge-{r[4].lower()}">{r[4]}</span></td>
         <td style="color:var(--gray);font-size:12px">{r[5]}</td>
+        <td>
         <td>
           <div class="editable">
             <span id="disp-price-{r[0]}">{fmt(r[3])}</span>
@@ -1255,13 +1264,7 @@ def admin_products():
           </div>
         </td>
         <td>
-          <div class="editable">
-            <span id="disp-stock-{r[0]}" style="{sc}">{stock_val}{'⚠️' if stock_val<=5 else ''}</span>
-            <button class="edit-btn" id="edit-btn-stock-{r[0]}" onclick="editInline('stock',{r[0]},{stock_val})">✏️</button>
-            <input class="edit-input" id="inp-stock-{r[0]}" type="number" min="0">
-            <button class="save-btn" id="save-btn-stock-{r[0]}" onclick="saveProd('stock',{r[0]})">Save</button>
-            <button class="cancel-btn" id="cancel-btn-stock-{r[0]}" onclick="cancelInline('stock',{r[0]})">✕</button>
-          </div>
+          <span id="disp-stock-{r[0]}" style="{sc}">{stock_val}{'⚠️' if stock_val<=5 else ''}</span>
         </td>
         <td><button class="btn btn-ghost" style="font-size:11px;padding:5px 10px;" onclick="openRestockModal({r[0]},'{r[1].replace(chr(39),chr(96))}','XS',{stock_val})">📦 Restock</button></td>
         <td>
@@ -1272,9 +1275,10 @@ def admin_products():
 
     content = f'''
 <div class="page-header">
-  <div class="page-title">Products <span>({len(rows)})</span></div>
+  <div class="page-title">{'⚠️ Low Stock ' if low_stock_only else 'Products '}<span>({len(rows)})</span></div>
   <button class="btn btn-gold" onclick="openModal('addModal')">+ Add Product</button>
 </div>
+{'<div style="background:rgba(255,71,87,0.08);border:1px solid rgba(255,71,87,0.25);border-radius:10px;padding:12px 18px;margin-bottom:16px;display:flex;align-items:center;justify-content:space-between;"><span style="font-size:13px;font-weight:600;color:var(--red);">⚠️ Showing only products with stock below 20</span><a href="/admin-panel/products" class="btn btn-ghost" style="font-size:12px;">✕ Clear filter</a></div>' if low_stock_only else ''}
 
 <div class="card" style="padding:16px 20px;margin-bottom:20px;display:flex;gap:12px;align-items:center;">
   <form method="GET" style="display:flex;gap:10px;align-items:center;flex:1;">
@@ -1285,6 +1289,7 @@ def admin_products():
     </select>
     <button type="submit" class="btn btn-gold">Search</button>
     <a href="/admin-panel/products" class="btn btn-ghost">Clear</a>
+    <a href="/admin-panel/products?filter=low_stock" class="btn btn-danger" style="{'background:rgba(255,71,87,0.35);border-color:var(--red);' if low_stock_only else ''}">⚠️ Below 20</a>
   </form>
 </div>
 
@@ -2329,7 +2334,7 @@ def admin_restock_size(pid):
         for email in emails:
             nc.execute("INSERT INTO notifications (user_email, type, title, message, created_at) VALUES (?,?,?,?,?)",
                        (email, 'stock', f'📦 Back in Stock — {pname}',
-                        f'{pname}{(" — " + pdesc) if pdesc else ""} (Size {size}) has been restocked with {stock} units. Grab yours before it sells out!', now))
+                        f'{pname}{(" — " + pdesc) if pdesc else ""} (Size {size}) has been restocked with {stock} units. Total now available: {new_stock} units. Grab yours before it sells out!', now))
         nconn.commit()
         nconn.close()
     except Exception as e:
@@ -2381,6 +2386,259 @@ def admin_notif_mark_read():
 # ─────────────────────────────────────────
 # RECORDS (Deletion + Action Log)
 # ─────────────────────────────────────────
+@app.route('/admin-panel/analytics')
+@admin_required
+def admin_analytics():
+    import json as _json
+    from datetime import timedelta
+    from collections import defaultdict
+
+    conn = sqlite3.connect(STORE_DB)
+    c = conn.cursor()
+
+    # ── Total stats ──────────────────────────────────────────
+    c.execute('SELECT COUNT(*), COALESCE(SUM(total),0) FROM orders')
+    total_orders, total_rev = c.fetchone()
+    c.execute("SELECT COUNT(*) FROM orders WHERE status='delivered'")
+    delivered = c.fetchone()[0]
+    c.execute("SELECT COUNT(*) FROM orders WHERE status='cancelled'")
+    cancelled = c.fetchone()[0]
+    c.execute("SELECT COUNT(*) FROM orders WHERE status IN ('confirmed','processing')")
+    pending = c.fetchone()[0]
+
+    # ── Revenue last 30 days ─────────────────────────────────
+    labels_30, rev_30, orders_30 = [], [], []
+    for i in range(29, -1, -1):
+        day = (datetime.now() - timedelta(days=i)).strftime('%Y-%m-%d')
+        lbl = (datetime.now() - timedelta(days=i)).strftime('%b %d')
+        c.execute('SELECT COALESCE(SUM(total),0), COUNT(*) FROM orders WHERE created_at LIKE ?', (day+'%',))
+        row = c.fetchone()
+        labels_30.append(lbl)
+        rev_30.append(round(row[0] * RATES.get(get_currency(), 1), 2))
+        orders_30.append(row[1])
+
+    # ── Order status breakdown ───────────────────────────────
+    c.execute("SELECT status, COUNT(*) FROM orders GROUP BY status")
+    status_rows = c.fetchall()
+    status_labels = [r[0] for r in status_rows]
+    status_counts = [r[1] for r in status_rows]
+
+    # ── Revenue by category ──────────────────────────────────
+    c.execute('SELECT items FROM orders')
+    all_items_rows = c.fetchall()
+    cat_rev = defaultdict(float)
+    for row in all_items_rows:
+        try:
+            items = _json.loads(row[0])
+            if isinstance(items, str): items = _json.loads(items)
+            for it in items:
+                cat = it.get('category') or it.get('desc', 'Other') or 'Other'
+                # Try to get category from product
+                pid = it.get('id')
+                if pid:
+                    c.execute('SELECT category FROM products WHERE id=?', (pid,))
+                    pr = c.fetchone()
+                    if pr: cat = pr[0]
+                cat_rev[cat] += it.get('price', 0) * it.get('qty', 1)
+        except: pass
+    cat_labels = list(cat_rev.keys())
+    cat_values = [round(v * RATES.get(get_currency(), 1), 2) for v in cat_rev.values()]
+
+    # ── Top selling products ─────────────────────────────────
+    prod_qty = defaultdict(int)
+    prod_rev = defaultdict(float)
+    for row in all_items_rows:
+        try:
+            items = _json.loads(row[0])
+            if isinstance(items, str): items = _json.loads(items)
+            for it in items:
+                key = it.get('name','?')
+                prod_qty[key] += it.get('qty', 1)
+                prod_rev[key] += it.get('price', 0) * it.get('qty', 1)
+        except: pass
+    top_products = sorted(prod_qty.items(), key=lambda x: x[1], reverse=True)[:8]
+
+    # ── Payment method breakdown ─────────────────────────────
+    try:
+        c.execute("SELECT payment_method, COUNT(*) FROM orders GROUP BY payment_method")
+        pay_rows = c.fetchall()
+    except:
+        pay_rows = []
+    pay_labels = [r[0] or 'Card' for r in pay_rows]
+    pay_counts = [r[1] for r in pay_rows]
+
+    # ── Top customers ────────────────────────────────────────
+    c.execute('SELECT user_email, COUNT(*), COALESCE(SUM(total),0) FROM orders GROUP BY user_email ORDER BY SUM(total) DESC LIMIT 8')
+    top_customers = c.fetchall()
+
+    # ── Avg order value ──────────────────────────────────────
+    avg_order = round(total_rev / total_orders, 2) if total_orders else 0
+
+    conn.close()
+
+    # ── HTML ─────────────────────────────────────────────────
+    top_prod_html = ''.join(f'''<tr>
+        <td style="font-weight:600">{p[0]}</td>
+        <td style="color:var(--gold);font-weight:700">{p[1]} units</td>
+        <td style="color:var(--green)">{fmt(prod_rev.get(p[0],0))}</td>
+    </tr>''' for p in top_products) or '<tr><td colspan="3" style="color:var(--gray);text-align:center;padding:20px;">No sales data yet</td></tr>'
+
+    top_cust_html = ''.join(f'''<tr>
+        <td style="color:var(--gray);font-size:12px">{r[0]}</td>
+        <td style="color:var(--gold);font-weight:700">{r[1]} orders</td>
+        <td style="font-weight:600">{fmt(r[2])}</td>
+    </tr>''' for r in top_customers) or '<tr><td colspan="3" style="color:var(--gray);text-align:center;padding:20px;">No data yet</td></tr>'
+
+    import json as _j
+    content = f'''
+<div class="page-header">
+  <div class="page-title">📈 <span>Analytics</span></div>
+  <div class="live-badge"><div class="live-dot"></div>LIVE DATA</div>
+</div>
+
+<!-- Summary stat cards -->
+<div class="stats-grid" style="margin-bottom:24px;">
+  <div class="stat-card gold">
+    <div class="stat-label">💰 Total Revenue</div>
+    <div class="stat-value">{fmt(total_rev)}</div>
+    <div class="stat-sub">All time</div>
+  </div>
+  <div class="stat-card blue">
+    <div class="stat-label">📦 Total Orders</div>
+    <div class="stat-value">{total_orders}</div>
+    <div class="stat-sub">{pending} pending</div>
+  </div>
+  <div class="stat-card green">
+    <div class="stat-label">✅ Delivered</div>
+    <div class="stat-value">{delivered}</div>
+    <div class="stat-sub">{'%.0f'%((delivered/total_orders*100) if total_orders else 0)}% of orders</div>
+  </div>
+  <div class="stat-card red">
+    <div class="stat-label">💵 Avg Order Value</div>
+    <div class="stat-value">{fmt(avg_order)}</div>
+    <div class="stat-sub">{cancelled} cancelled</div>
+  </div>
+</div>
+
+<!-- Revenue & Orders 30-day charts -->
+<div style="display:grid;grid-template-columns:1fr 1fr;gap:20px;margin-bottom:24px;">
+  <div class="card" style="padding:20px;">
+    <div class="card-header" style="padding:0 0 14px 0;border:none;">
+      <div class="card-title">📈 Revenue — Last 30 Days</div>
+    </div>
+    <canvas id="rev30Chart" height="160"></canvas>
+  </div>
+  <div class="card" style="padding:20px;">
+    <div class="card-header" style="padding:0 0 14px 0;border:none;">
+      <div class="card-title">📦 Orders — Last 30 Days</div>
+    </div>
+    <canvas id="ord30Chart" height="160"></canvas>
+  </div>
+</div>
+
+<!-- Category revenue + Order status -->
+<div style="display:grid;grid-template-columns:1fr 1fr;gap:20px;margin-bottom:24px;">
+  <div class="card" style="padding:20px;">
+    <div class="card-header" style="padding:0 0 14px 0;border:none;">
+      <div class="card-title">🗂️ Revenue by Category</div>
+    </div>
+    <canvas id="catChart" height="200"></canvas>
+  </div>
+  <div class="card" style="padding:20px;">
+    <div class="card-header" style="padding:0 0 14px 0;border:none;">
+      <div class="card-title">🔄 Order Status Breakdown</div>
+    </div>
+    <canvas id="statusChart" height="200"></canvas>
+  </div>
+</div>
+
+<!-- Payment methods + Top products -->
+<div style="display:grid;grid-template-columns:1fr 1fr;gap:20px;margin-bottom:24px;">
+  <div class="card" style="padding:20px;">
+    <div class="card-header" style="padding:0 0 14px 0;border:none;">
+      <div class="card-title">💳 Payment Methods</div>
+    </div>
+    <canvas id="payChart" height="200"></canvas>
+  </div>
+  <div class="card">
+    <div class="card-header">
+      <div class="card-title">🏆 Top Selling Products</div>
+    </div>
+    <table>
+      <thead><tr><th>Product</th><th>Units Sold</th><th>Revenue</th></tr></thead>
+      <tbody>{top_prod_html}</tbody>
+    </table>
+  </div>
+</div>
+
+<!-- Top customers -->
+<div class="card" style="margin-bottom:24px;">
+  <div class="card-header">
+    <div class="card-title">👑 Top Customers</div>
+  </div>
+  <table>
+    <thead><tr><th>Customer</th><th>Orders</th><th>Total Spent</th></tr></thead>
+    <tbody>{top_cust_html}</tbody>
+  </table>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script>
+(function(){{
+  const gridColor = 'rgba(255,255,255,0.06)';
+  const textColor = '#8888a0';
+  const labels30  = {_j.dumps(labels_30)};
+  const rev30     = {_j.dumps(rev_30)};
+  const ord30     = {_j.dumps(orders_30)};
+  const catLbls   = {_j.dumps(cat_labels)};
+  const catVals   = {_j.dumps(cat_values)};
+  const stLbls    = {_j.dumps(status_labels)};
+  const stCounts  = {_j.dumps(status_counts)};
+  const payLbls   = {_j.dumps(pay_labels)};
+  const payCounts = {_j.dumps(pay_counts)};
+
+  new Chart(document.getElementById('rev30Chart'), {{
+    type:'line', data:{{ labels:labels30, datasets:[{{ label:'Revenue', data:rev30,
+      borderColor:'#e8b84b', backgroundColor:'rgba(232,184,75,0.08)',
+      borderWidth:2, pointBackgroundColor:'#e8b84b', pointRadius:3, fill:true, tension:0.4 }}] }},
+    options:{{ responsive:true, plugins:{{ legend:{{ display:false }} }},
+      scales:{{ x:{{ ticks:{{ color:textColor, font:{{ size:9 }} }}, grid:{{ color:gridColor }} }},
+                y:{{ ticks:{{ color:textColor, font:{{ size:9 }} }}, grid:{{ color:gridColor }} }} }} }}
+  }});
+
+  new Chart(document.getElementById('ord30Chart'), {{
+    type:'bar', data:{{ labels:labels30, datasets:[{{ label:'Orders', data:ord30,
+      backgroundColor:'rgba(61,142,248,0.7)', borderRadius:4 }}] }},
+    options:{{ responsive:true, plugins:{{ legend:{{ display:false }} }},
+      scales:{{ x:{{ ticks:{{ color:textColor, font:{{ size:9 }} }}, grid:{{ color:gridColor }} }},
+                y:{{ ticks:{{ color:textColor, font:{{ size:9 }}, stepSize:1 }}, grid:{{ color:gridColor }} }} }} }}
+  }});
+
+  new Chart(document.getElementById('catChart'), {{
+    type:'doughnut', data:{{ labels:catLbls, datasets:[{{ data:catVals,
+      backgroundColor:['rgba(232,184,75,0.8)','rgba(61,142,248,0.8)','rgba(168,85,247,0.8)','rgba(46,213,115,0.8)','rgba(255,71,87,0.8)'],
+      borderWidth:2, borderColor:'var(--surface)' }}] }},
+    options:{{ responsive:true, plugins:{{ legend:{{ position:'bottom', labels:{{ color:textColor, font:{{ size:11 }} }} }} }} }}
+  }});
+
+  new Chart(document.getElementById('statusChart'), {{
+    type:'doughnut', data:{{ labels:stLbls, datasets:[{{ data:stCounts,
+      backgroundColor:['rgba(232,184,75,0.8)','rgba(61,142,248,0.8)','rgba(168,85,247,0.8)','rgba(46,213,115,0.8)','rgba(255,71,87,0.8)'],
+      borderWidth:2, borderColor:'var(--surface)' }}] }},
+    options:{{ responsive:true, plugins:{{ legend:{{ position:'bottom', labels:{{ color:textColor, font:{{ size:11 }} }} }} }} }}
+  }});
+
+  new Chart(document.getElementById('payChart'), {{
+    type:'pie', data:{{ labels:payLbls, datasets:[{{ data:payCounts,
+      backgroundColor:['rgba(46,213,115,0.8)','rgba(61,142,248,0.8)','rgba(232,184,75,0.8)','rgba(168,85,247,0.8)','rgba(255,71,87,0.8)'],
+      borderWidth:2, borderColor:'var(--surface)' }}] }},
+    options:{{ responsive:true, plugins:{{ legend:{{ position:'bottom', labels:{{ color:textColor, font:{{ size:11 }} }} }} }} }}
+  }});
+}})();
+</script>'''
+    return page(content, 'analytics', 'Analytics')
+
+
 @app.route('/admin-panel/records')
 @admin_required
 def admin_records():

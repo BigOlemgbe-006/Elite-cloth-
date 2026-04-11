@@ -5342,8 +5342,8 @@ def store_settings():
 AUTH_STYLE = '''
 @import url('https://fonts.googleapis.com/css2?family=Playfair+Display:wght@700&family=DM+Sans:wght@300;400;500;600&display=swap');
 * { margin:0; padding:0; box-sizing:border-box; }
-body { font-family:'DM Sans',sans-serif; background:linear-gradient(135deg,#0a0a0a,#1a1500); min-height:100vh; display:flex; align-items:center; justify-content:center; }
-.auth-card { background:white; border-radius:16px; padding:48px; width:100%; max-width:440px; box-shadow:0 30px 60px rgba(0,0,0,0.4); }
+body { font-family:'DM Sans',sans-serif; background:linear-gradient(135deg,#0a0a0a,#1a1500); min-height:100vh; display:flex; align-items:center; justify-content:center; padding:16px; }
+.auth-card { background:white; border-radius:16px; padding:40px; width:100%; max-width:440px; box-shadow:0 30px 60px rgba(0,0,0,0.4); }
 .auth-logo { font-family:'Playfair Display',serif; font-size:26px; color:#c9a84c; text-align:center; margin-bottom:8px; letter-spacing:2px; }
 .auth-sub { text-align:center; color:#888; font-size:13px; margin-bottom:32px; }
 .auth-card h2 { font-family:'Playfair Display',serif; font-size:22px; margin-bottom:24px; }
@@ -5363,9 +5363,18 @@ body { font-family:'DM Sans',sans-serif; background:linear-gradient(135deg,#0a0a
 .flash.error { background:#f8d7da; color:#721c24; }
 .store-link { text-align:center; margin-bottom:24px; }
 .store-link a { color:#c9a84c; font-size:13px; font-weight:600; }
+@media(max-width:480px){
+  body { padding:0; align-items:stretch; background:#0a0a0a; }
+  .auth-card { border-radius:0; padding:32px 24px; min-height:100vh; box-shadow:none; display:flex; flex-direction:column; justify-content:center; }
+  .auth-logo { font-size:28px; margin-bottom:10px; }
+  .auth-sub { margin-bottom:28px; }
+  .form-group input { padding:14px; font-size:16px; }
+  .btn-primary { padding:16px; font-size:16px; }
+}
 '''
 
 REGISTER_HTML = '''<!DOCTYPE html><html><head><title>Register - Elite Cloth Store</title>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <style>''' + AUTH_STYLE + '''</style></head><body>
 <div class="auth-card">
     <div class="auth-logo">ELITE CLOTH</div>
@@ -5404,6 +5413,7 @@ function previewPhoto(input){if(input.files&&input.files[0]){const r=new FileRea
 </body></html>'''
 
 VERIFY_HTML = '''<!DOCTYPE html><html><head><title>Verify Email - Elite Cloth Store</title>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <style>''' + AUTH_STYLE + '''</style></head><body>
 <div class="auth-card">
     <div class="auth-logo">ELITE CLOTH</div>
@@ -5427,6 +5437,7 @@ VERIFY_HTML = '''<!DOCTYPE html><html><head><title>Verify Email - Elite Cloth St
 </body></html>'''
 
 LOGIN_AUTH_HTML = '''<!DOCTYPE html><html><head><title>Login - Elite Cloth Store</title>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <style>''' + AUTH_STYLE + '''</style></head><body>
 <div class="auth-card">
     <div class="auth-logo">ELITE CLOTH</div>
@@ -5449,6 +5460,7 @@ LOGIN_AUTH_HTML = '''<!DOCTYPE html><html><head><title>Login - Elite Cloth Store
 </body></html>'''
 
 RESET_HTML = '''<!DOCTYPE html><html><head><title>Reset Password - Elite Cloth Store</title>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <style>''' + AUTH_STYLE + '''</style></head><body>
 <div class="auth-card">
     <div class="auth-logo">ELITE CLOTH</div>
@@ -5465,6 +5477,7 @@ RESET_HTML = '''<!DOCTYPE html><html><head><title>Reset Password - Elite Cloth S
 </body></html>'''
 
 RESET_CONFIRM_HTML = '''<!DOCTYPE html><html><head><title>New Password - Elite Cloth Store</title>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <style>''' + AUTH_STYLE + '''</style></head><body>
 <div class="auth-card">
     <div class="auth-logo">ELITE CLOTH</div>
@@ -5485,6 +5498,7 @@ RESET_CONFIRM_HTML = '''<!DOCTYPE html><html><head><title>New Password - Elite C
 </body></html>'''
 
 CHANGE_PW_HTML = '''<!DOCTYPE html><html><head><title>Change Password - Elite Cloth Store</title>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <style>''' + AUTH_STYLE + '''</style></head><body>
 <div class="auth-card">
     <div class="auth-logo">ELITE CLOTH</div>
@@ -5513,6 +5527,7 @@ CHANGE_PW_HTML = '''<!DOCTYPE html><html><head><title>Change Password - Elite Cl
 </body></html>'''
 
 ADMIN_AUTH_HTML = '''<!DOCTYPE html><html><head><title>Admin - Elite Cloth Store</title>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <style>''' + AUTH_STYLE + '''</style></head><body>
 <div class="auth-card">
     <div class="auth-logo">ELITE CLOTH</div>

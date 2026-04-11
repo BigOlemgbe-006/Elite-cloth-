@@ -1732,7 +1732,11 @@ function confirmPayment() {
                 closePaymentModal();
                 closeCart();
                 cart = []; saveCart(); updateCartCount();
-                showSuccessModal(selectedMethod);
+                if(data.order_id) {
+                    window.location.href = '/store/order-confirmed/' + data.order_id;
+                } else {
+                    showSuccessModal(selectedMethod);
+                }
             } else {
                 showToast('❌ ' + (data.message || 'Payment failed. Try again.'));
             }
@@ -2363,8 +2367,12 @@ HOME_HTML = '''<!DOCTYPE html>
         <div class="product-card" {% if p.all_out_of_stock %}style="cursor:not-allowed;position:relative;opacity:0.85;"{% else %}onclick="window.location='/store/product/{{ p.id }}'" style="cursor:pointer;position:relative;"{% endif %} data-type="{{ p.type|lower }}" data-category="{{ p.category|lower }}">
             <button class="wish-btn" data-id="{{ p.id }}" onclick="event.stopPropagation();toggleWishlist({{ p.id }},'{{ p.name }}',{{ p.price }},'{{ p.image if p.image and p.image.startswith('http') else '' }}','{{ p.category }}')">🤍</button>
             <div class="product-img">
-                {% if p.image and p.image.startswith('http') %}
-                    <img src="{{ p.image }}" loading="lazy" style="width:100%;height:100%;object-fit:cover;">
+                {% if p.image %}
+                    {% if p.image.startswith('http') %}
+                        <img src="{{ p.image }}" loading="lazy" style="width:100%;height:100%;object-fit:cover;">
+                    {% else %}
+                        <img src="data:image/jpeg;base64,{{ p.image }}" loading="lazy" style="width:100%;height:100%;object-fit:cover;">
+                    {% endif %}
                 {% else %}{{ emoji(p.category) }}{% endif %}
                 <span class="product-category">{{ p.category }}</span>
                 <span style="position:absolute;top:10px;left:10px;background:#e74c3c;color:white;font-size:10px;font-weight:700;padding:3px 8px;border-radius:20px;letter-spacing:0.5px;">NEW</span>
@@ -3166,6 +3174,178 @@ def get_reviews(pid):
     return jsonify({'reviews': reviews, 'avg': avg, 'count': len(reviews)})
 
 # ── ORDER TRACKING ──
+@app.route('/store/order-confirmed/<int:oid>')
+def store_order_confirmed(oid):
+    if 'user' not in session:
+        return redirect(url_for('login'))
+    conn = sqlite3.connect(STORE_DB)
+    c = conn.cursor()
+    try:
+        c.execute('SELECT id, items, total, status, created_at, payment_method FROM orders WHERE id=? AND user_email=?', (oid, session['user']))
+    except:
+        c.execute('SELECT id, items, total, status, created_at FROM orders WHERE id=? AND user_email=?', (oid, session['user']))
+    r = c.fetchone()
+    conn.close()
+    if not r:
+        return redirect(url_for('store_orders'))
+    import json as _j
+    try: items = _j.loads(r[1])
+    except: items = []
+    if isinstance(items, str):
+        try: items = _j.loads(items)
+        except: items = []
+    order = {
+        'id': r[0], 'items': items, 'total': r[2],
+        'status': r[3], 'created_at': r[4],
+        'payment_method': r[5] if len(r) > 5 else 'Card'
+    }
+    return render_template_string(ORDER_CONFIRMED_HTML, order=order, session=session)
+
+
+ORDER_CONFIRMED_HTML = '''<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Order Confirmed — Elite Cloth Store</title>
+<style>''' + STORE_STYLE + '''
+.confirm-wrap { max-width:600px; margin:40px auto; padding:0 20px 60px; }
+.confirm-hero { text-align:center; padding:48px 24px 32px; background:white; border-radius:16px; border:1px solid #eee; margin-bottom:20px; box-shadow:0 4px 24px rgba(0,0,0,0.06); }
+.confirm-icon { font-size:72px; margin-bottom:16px; animation:bounce 0.6s ease; }
+@keyframes bounce { 0%{transform:scale(0.5);opacity:0;} 70%{transform:scale(1.1);} 100%{transform:scale(1);opacity:1;} }
+.confirm-title { font-family:"Playfair Display",serif; font-size:28px; font-weight:700; margin-bottom:8px; }
+.confirm-sub { color:#888; font-size:14px; margin-bottom:24px; }
+.confirm-badge { display:inline-flex; align-items:center; gap:8px; background:#f0fdf4; border:1.5px solid #bbf7d0; color:#166534; padding:10px 20px; border-radius:30px; font-size:13px; font-weight:600; margin-bottom:12px; }
+.order-card { background:white; border:1px solid #eee; border-radius:12px; overflow:hidden; margin-bottom:16px; box-shadow:0 2px 12px rgba(0,0,0,0.04); }
+.order-card-header { background:var(--black); color:white; padding:14px 20px; display:flex; justify-content:space-between; align-items:center; }
+.order-card-header .oid { font-family:"Playfair Display",serif; font-size:16px; color:var(--gold); }
+.order-card-body { padding:20px; }
+.item-row { display:flex; justify-content:space-between; align-items:flex-start; padding:10px 0; border-bottom:1px solid #f5f5f5; }
+.item-row:last-child { border-bottom:none; }
+.item-name { font-size:14px; font-weight:600; }
+.item-meta { font-size:12px; color:#888; margin-top:2px; }
+.item-price { font-size:14px; font-weight:700; color:var(--gold); white-space:nowrap; margin-left:12px; }
+.order-total { display:flex; justify-content:space-between; font-size:15px; font-weight:700; padding:14px 20px; background:#fafafa; border-top:1px solid #eee; }
+.steps-row { display:flex; gap:8px; margin-bottom:20px; }
+.step-item { flex:1; background:white; border:1px solid #eee; border-radius:10px; padding:14px 10px; text-align:center; }
+.step-item .step-icon { font-size:24px; margin-bottom:6px; }
+.step-item .step-lbl { font-size:11px; font-weight:600; color:#444; }
+.step-item .step-desc { font-size:10px; color:#888; margin-top:2px; }
+.btn-row { display:flex; gap:10px; margin-top:20px; }
+.btn-primary-confirm { flex:1; padding:14px; background:var(--black); color:white; border:none; border-radius:8px; font-family:"DM Sans",sans-serif; font-size:14px; font-weight:700; cursor:pointer; text-align:center; text-decoration:none; display:flex; align-items:center; justify-content:center; }
+.btn-secondary-confirm { flex:1; padding:14px; background:white; color:var(--black); border:1.5px solid #ddd; border-radius:8px; font-family:"DM Sans",sans-serif; font-size:14px; font-weight:600; cursor:pointer; text-align:center; text-decoration:none; display:flex; align-items:center; justify-content:center; }
+.payment-chip { display:inline-flex; align-items:center; gap:6px; background:#f5f5f0; border-radius:20px; padding:6px 14px; font-size:12px; font-weight:600; color:#444; }
+@media(max-width:520px){ .steps-row{flex-wrap:wrap;} .step-item{min-width:calc(50% - 4px);} .btn-row{flex-direction:column;} }
+</style>
+</head>
+<body>
+<nav>
+  <a href="/store" class="nav-logo">ELITE CLOTH</a>
+  <div class="nav-links">
+    <a href="/store">Home</a>
+    <a href="/store/orders" class="active">My Orders</a>
+  </div>
+  <a href="/store" class="cart-btn">🛍️ Shop</a>
+</nav>
+
+<div class="confirm-wrap">
+  <div class="confirm-hero">
+    <div class="confirm-icon">🎉</div>
+    <div class="confirm-title">Order Confirmed!</div>
+    <div class="confirm-sub">Thank you for shopping with Elite Cloth Store</div>
+    <div class="confirm-badge">✅ Order #{{ order.id }} has been placed successfully</div>
+    <div style="margin-top:10px;">
+      <span class="payment-chip">
+        {% if order.payment_method == 'Bank Transfer' %}🏦
+        {% elif order.payment_method == 'PayPal' %}🅿️
+        {% elif order.payment_method == 'USSD' %}📱
+        {% elif order.payment_method == 'Crypto' %}₿
+        {% elif order.payment_method == 'Cash on Delivery' %}💵
+        {% else %}💳{% endif %}
+        Paid via {{ order.payment_method or 'Card' }}
+      </span>
+    </div>
+  </div>
+
+  <!-- What happens next -->
+  <div class="steps-row">
+    <div class="step-item">
+      <div class="step-icon">📋</div>
+      <div class="step-lbl">Confirmed</div>
+      <div class="step-desc">Order received</div>
+    </div>
+    <div class="step-item">
+      <div class="step-icon">📦</div>
+      <div class="step-lbl">Packing</div>
+      <div class="step-desc">Being prepared</div>
+    </div>
+    <div class="step-item">
+      <div class="step-icon">🚚</div>
+      <div class="step-lbl">Shipped</div>
+      <div class="step-desc">On the way</div>
+    </div>
+    <div class="step-item">
+      <div class="step-icon">🎁</div>
+      <div class="step-lbl">Delivered</div>
+      <div class="step-desc">Enjoy!</div>
+    </div>
+  </div>
+
+  <!-- Order summary -->
+  <div class="order-card">
+    <div class="order-card-header">
+      <span class="oid">Order #{{ order.id }}</span>
+      <span style="font-size:12px;color:#aaa;">{{ order.created_at }}</span>
+    </div>
+    <div class="order-card-body">
+      {% for item in order.items %}
+      <div class="item-row">
+        <div>
+          <div class="item-name">{{ item.name }} × {{ item.qty }}</div>
+          <div class="item-meta">
+            {% if item.size %}Size: {{ item.size }}{% endif %}
+            {% if item.size and item.desc %} · {% endif %}
+            {% if item.desc %}{{ item.desc }}{% endif %}
+          </div>
+        </div>
+        <div class="item-price" data-usd="{{ item.price * item.qty }}">${{ "%.2f"|format(item.price * item.qty) }}</div>
+      </div>
+      {% endfor %}
+    </div>
+    <div class="order-total">
+      <span>Total</span>
+      <span data-usd="{{ order.total }}" style="color:var(--gold);">${{ "%.2f"|format(order.total) }}</span>
+    </div>
+  </div>
+
+  <div class="btn-row">
+    <a href="/store/orders/{{ order.id }}/track" class="btn-primary-confirm">📍 Track Order</a>
+    <a href="/store" class="btn-secondary-confirm">🛍️ Continue Shopping</a>
+  </div>
+</div>
+
+<script>
+// Apply correct currency
+(function() {
+  const RATES = {USD:1,NGN:1600,GBP:0.79,EUR:0.92,GHS:15.5};
+  const SYMBOLS = {USD:'$',NGN:'₦',GBP:'£',EUR:'€',GHS:'₵'};
+  const saved = JSON.parse(localStorage.getItem('elite_settings') || '{}');
+  const cur = saved.currency || 'USD';
+  const rate = RATES[cur] || 1;
+  const sym = SYMBOLS[cur] || '$';
+  function convert() {
+    document.querySelectorAll('[data-usd]').forEach(function(el) {
+      const usd = parseFloat(el.getAttribute('data-usd'));
+      const val = usd * rate;
+      el.textContent = rate >= 100 ? sym + val.toLocaleString(undefined,{maximumFractionDigits:0}) : sym + val.toFixed(2);
+    });
+  }
+  document.addEventListener('DOMContentLoaded', convert);
+  if (document.readyState !== 'loading') convert();
+})();
+</script>
+</body></html>'''
+
+
 @app.route('/store/orders/<int:oid>/track')
 def store_track_order(oid):
     if 'user' not in session:
@@ -4430,11 +4610,15 @@ def store_checkout():
                     c.execute('UPDATE products SET stock = MAX(0, stock - ?) WHERE id = ?', (qty, item_id))
     except Exception as e:
         print(f'Stock reduction error: {e}')
+    # Get the new order ID before closing connection
+    try:
+        c.execute('SELECT id FROM orders WHERE user_email=? ORDER BY id DESC LIMIT 1', (session['user'],))
+        oid_row = c.fetchone()
+        new_order_id = oid_row[0] if oid_row else None
+    except: new_order_id = None
     conn.commit()
     conn.close()
-    return jsonify({'success': True})
-
-@app.route('/store/admin')
+    return jsonify({'success': True, 'order_id': new_order_id})
 def store_admin():
     if not session.get('store_admin'):
         return redirect(url_for('store_login'))

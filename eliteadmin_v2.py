@@ -701,19 +701,9 @@ function removeCover() {{
     document.getElementById('coverPickerArea').style.background = 'rgba(232,184,75,0.04)';
 }}
 function setVariantCount(n) {{
-    document.getElementById('variantCountInput').value = n;
-    [1,2,3].forEach(i => {{
-        const row = document.getElementById('vrow'+i);
-        const btn = document.getElementById('varCount'+i);
-        if (row) row.style.display = i <= n ? 'block' : 'none';
-        if (btn) {{
-            btn.style.borderColor = i === n ? 'var(--gold)' : 'var(--border)';
-            btn.style.color = i === n ? 'var(--gold)' : 'var(--gray)';
-        }}
-        const inp = document.querySelector('input[name="price_'+i+'"]');
-        if (inp) inp.required = i <= n && i === 1;
-    }});
-    updateVariantPriceLabels();
+    // Legacy — now handled by buildStyleRows
+    document.getElementById('styleCountInput').value = n;
+    buildStyleRows();
 }}
 function updateVariantPriceLabels() {{
     const RATES   = {{USD:1,NGN:1600,GBP:0.79,EUR:0.92,GHS:15.5}};
@@ -721,10 +711,11 @@ function updateVariantPriceLabels() {{
     const saved = JSON.parse(localStorage.getItem('elite_settings') || '{{}}');
     const cur = saved.currency || 'USD';
     const sym = SYMBOLS[cur] || '$';
-    [1,2,3].forEach(i => {{
-        const lbl = document.getElementById('priceLbl'+i);
+    var n = parseInt(document.getElementById('variantCountInput').value) || 1;
+    for (var i = 1; i <= n; i++) {{
+        var lbl = document.getElementById('priceLbl'+i);
         if (lbl) lbl.textContent = 'Price in ' + cur + ' (' + sym + ')';
-    }});
+    }}
 }}
 function previewVariantImg(input, num) {{
     const file = input.files[0];
@@ -737,9 +728,6 @@ function previewVariantImg(input, num) {{
     }};
     reader.readAsDataURL(file);
 }}
-document.addEventListener('DOMContentLoaded', () => {{
-    setVariantCount(1);
-}});
 function previewImg(input) {{
     const file = input.files[0];
     if (!file) return;
@@ -1356,131 +1344,19 @@ def admin_products():
       </div>
     </div>
     <div class="form-group" style="margin-bottom:16px;">
-      <label class="form-label">How many styles to add at once?</label>
-      <div style="display:flex;gap:8px;margin-top:6px;">
-        <button type="button" class="btn btn-ghost" id="varCount1" onclick="setVariantCount(1)" style="flex:1;border:2px solid var(--gold);color:var(--gold);">1 Style</button>
-        <button type="button" class="btn btn-ghost" id="varCount2" onclick="setVariantCount(2)" style="flex:1;">2 Styles</button>
-        <button type="button" class="btn btn-ghost" id="varCount3" onclick="setVariantCount(3)" style="flex:1;">3 Styles</button>
+      <label class="form-label">How many styles do you want to add?</label>
+      <div style="display:flex;gap:8px;margin-top:6px;align-items:center;">
+        <input type="number" id="styleCountInput" min="1" max="20" value="1"
+          style="width:90px;padding:10px 14px;background:var(--bg);border:1px solid var(--border);border-radius:8px;color:var(--white);font-size:16px;font-weight:700;outline:none;text-align:center;"
+          onfocus="this.style.borderColor=&apos;var(--gold)&apos;" onblur="this.style.borderColor=&apos;var(--border)&apos;"
+          onkeydown="if(event.key===&apos;Enter&apos;){{event.preventDefault();buildStyleRows();}}">
+        <button type="button" class="btn btn-gold" onclick="buildStyleRows()" style="padding:10px 20px;">Continue →</button>
+        <span style="font-size:11px;color:var(--gray);">max 20</span>
       </div>
     </div>
-    <div id="variantRows">
-      <div class="variant-row" id="vrow1" style="background:rgba(232,184,75,0.05);border:1px solid rgba(232,184,75,0.2);border-radius:10px;padding:14px;margin-bottom:12px;">
-        <div style="font-size:11px;font-weight:700;color:var(--gold);text-transform:uppercase;letter-spacing:1px;margin-bottom:10px;">Style 1</div>
-        <div class="form-row">
-          <div class="form-group">
-            <label class="form-label" id="priceLbl1">Price</label>
-            <input name="price_1" type="number" step="0.01" class="form-input" required placeholder="Enter price">
-          </div>
-          <div class="form-group">
-            <label class="form-label">Stock</label>
-            <input name="stock_1" type="number" value="0" class="form-input" style="color:var(--gold);" title="Auto-calculated from sizes above">
-          </div>
-        </div>
-        <div class="form-group">
-          <label class="form-label">Description / Style Details</label>
-          <input name="desc_1" class="form-input" placeholder="e.g. White with pink print">
-        </div>
-        <div class="form-group">
-          <label class="form-label">Sizes <span style="font-size:10px;color:var(--gray);font-weight:400;text-transform:none;letter-spacing:0;">(tap a size to set its stock quantity)</span></label>
-          <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
-            <button type="button" data-variant="1" data-size="XS" onclick="toggleSizeInput(this.dataset.variant,this.dataset.size,this)"  style="padding:6px 14px;border-radius:6px;border:1px solid var(--border);background:var(--bg);color:var(--gray);font-size:12px;font-weight:600;cursor:pointer;transition:all 0.15s;">XS</button>
-            <button type="button" data-variant="1" data-size="S" onclick="toggleSizeInput(this.dataset.variant,this.dataset.size,this)"   style="padding:6px 14px;border-radius:6px;border:1px solid var(--border);background:var(--bg);color:var(--gray);font-size:12px;font-weight:600;cursor:pointer;transition:all 0.15s;">S</button>
-            <button type="button" data-variant="1" data-size="M" onclick="toggleSizeInput(this.dataset.variant,this.dataset.size,this)"   style="padding:6px 14px;border-radius:6px;border:1px solid var(--border);background:var(--bg);color:var(--gray);font-size:12px;font-weight:600;cursor:pointer;transition:all 0.15s;">M</button>
-            <button type="button" data-variant="1" data-size="L" onclick="toggleSizeInput(this.dataset.variant,this.dataset.size,this)"   style="padding:6px 14px;border-radius:6px;border:1px solid var(--border);background:var(--bg);color:var(--gray);font-size:12px;font-weight:600;cursor:pointer;transition:all 0.15s;">L</button>
-            <button type="button" data-variant="1" data-size="XL" onclick="toggleSizeInput(this.dataset.variant,this.dataset.size,this)"  style="padding:6px 14px;border-radius:6px;border:1px solid var(--border);background:var(--bg);color:var(--gray);font-size:12px;font-weight:600;cursor:pointer;transition:all 0.15s;">XL</button>
-            <button type="button" data-variant="1" data-size="XXL" onclick="toggleSizeInput(this.dataset.variant,this.dataset.size,this)" style="padding:6px 14px;border-radius:6px;border:1px solid var(--border);background:var(--bg);color:var(--gray);font-size:12px;font-weight:600;cursor:pointer;transition:all 0.15s;">XXL</button>
-          </div>
-          <div id="sizeInputs_1"></div>
-        </div>
-        <div class="form-group">
-          <label class="form-label">Image</label>
-          <label style="display:flex;align-items:center;gap:10px;padding:10px 14px;background:var(--bg);border:1px dashed var(--gold);border-radius:8px;cursor:pointer;font-size:12px;color:var(--gray);">
-            <span style="font-size:18px;">📷</span>
-            <span id="imgTxt1">Click to upload</span>
-            <input name="image_1" type="file" accept="image/*" style="display:none;" onchange="previewVariantImg(this,1)">
-          </label>
-          <img id="imgPrev1" src="" style="display:none;width:100%;height:80px;object-fit:cover;border-radius:6px;margin-top:6px;">
-        </div>
-      </div>
-      <div class="variant-row" id="vrow2" style="display:none;background:rgba(61,142,248,0.05);border:1px solid rgba(61,142,248,0.2);border-radius:10px;padding:14px;margin-bottom:12px;">
-        <div style="font-size:11px;font-weight:700;color:var(--blue);text-transform:uppercase;letter-spacing:1px;margin-bottom:10px;">Style 2</div>
-        <div class="form-row">
-          <div class="form-group">
-            <label class="form-label" id="priceLbl2">Price</label>
-            <input name="price_2" type="number" step="0.01" class="form-input" placeholder="Enter price">
-          </div>
-          <div class="form-group">
-            <label class="form-label">Stock</label>
-            <input name="stock_2" type="number" value="0" class="form-input" style="color:var(--gold);" title="Auto-calculated from sizes above">
-          </div>
-        </div>
-        <div class="form-group">
-          <label class="form-label">Description / Style Details</label>
-          <input name="desc_2" class="form-input" placeholder="e.g. Black with gold print">
-        </div>
-        <div class="form-group">
-          <label class="form-label">Sizes <span style="font-size:10px;color:var(--gray);font-weight:400;text-transform:none;letter-spacing:0;">(tap a size to set its stock quantity)</span></label>
-          <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
-            <button type="button" data-variant="2" data-size="XS" onclick="toggleSizeInput(this.dataset.variant,this.dataset.size,this)"  style="padding:6px 14px;border-radius:6px;border:1px solid var(--border);background:var(--bg);color:var(--gray);font-size:12px;font-weight:600;cursor:pointer;transition:all 0.15s;">XS</button>
-            <button type="button" data-variant="2" data-size="S" onclick="toggleSizeInput(this.dataset.variant,this.dataset.size,this)"   style="padding:6px 14px;border-radius:6px;border:1px solid var(--border);background:var(--bg);color:var(--gray);font-size:12px;font-weight:600;cursor:pointer;transition:all 0.15s;">S</button>
-            <button type="button" data-variant="2" data-size="M" onclick="toggleSizeInput(this.dataset.variant,this.dataset.size,this)"   style="padding:6px 14px;border-radius:6px;border:1px solid var(--border);background:var(--bg);color:var(--gray);font-size:12px;font-weight:600;cursor:pointer;transition:all 0.15s;">M</button>
-            <button type="button" data-variant="2" data-size="L" onclick="toggleSizeInput(this.dataset.variant,this.dataset.size,this)"   style="padding:6px 14px;border-radius:6px;border:1px solid var(--border);background:var(--bg);color:var(--gray);font-size:12px;font-weight:600;cursor:pointer;transition:all 0.15s;">L</button>
-            <button type="button" data-variant="2" data-size="XL" onclick="toggleSizeInput(this.dataset.variant,this.dataset.size,this)"  style="padding:6px 14px;border-radius:6px;border:1px solid var(--border);background:var(--bg);color:var(--gray);font-size:12px;font-weight:600;cursor:pointer;transition:all 0.15s;">XL</button>
-            <button type="button" data-variant="2" data-size="XXL" onclick="toggleSizeInput(this.dataset.variant,this.dataset.size,this)" style="padding:6px 14px;border-radius:6px;border:1px solid var(--border);background:var(--bg);color:var(--gray);font-size:12px;font-weight:600;cursor:pointer;transition:all 0.15s;">XXL</button>
-          </div>
-          <div id="sizeInputs_2"></div>
-        </div>
-        <div class="form-group">
-          <label class="form-label">Image</label>
-          <label style="display:flex;align-items:center;gap:10px;padding:10px 14px;background:var(--bg);border:1px dashed var(--blue);border-radius:8px;cursor:pointer;font-size:12px;color:var(--gray);">
-            <span style="font-size:18px;">📷</span>
-            <span id="imgTxt2">Click to upload</span>
-            <input name="image_2" type="file" accept="image/*" style="display:none;" onchange="previewVariantImg(this,2)">
-          </label>
-          <img id="imgPrev2" src="" style="display:none;width:100%;height:80px;object-fit:cover;border-radius:6px;margin-top:6px;">
-        </div>
-      </div>
-      <div class="variant-row" id="vrow3" style="display:none;background:rgba(168,85,247,0.05);border:1px solid rgba(168,85,247,0.2);border-radius:10px;padding:14px;margin-bottom:12px;">
-        <div style="font-size:11px;font-weight:700;color:var(--purple);text-transform:uppercase;letter-spacing:1px;margin-bottom:10px;">Style 3</div>
-        <div class="form-row">
-          <div class="form-group">
-            <label class="form-label" id="priceLbl3">Price</label>
-            <input name="price_3" type="number" step="0.01" class="form-input" placeholder="Enter price">
-          </div>
-          <div class="form-group">
-            <label class="form-label">Stock</label>
-            <input name="stock_3" type="number" value="0" class="form-input" style="color:var(--gold);" title="Auto-calculated from sizes above">
-          </div>
-        </div>
-        <div class="form-group">
-          <label class="form-label">Description / Style Details</label>
-          <input name="desc_3" class="form-input" placeholder="e.g. Red floral pattern">
-        </div>
-        <div class="form-group">
-          <label class="form-label">Sizes <span style="font-size:10px;color:var(--gray);font-weight:400;text-transform:none;letter-spacing:0;">(tap a size to set its stock quantity)</span></label>
-          <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
-            <button type="button" data-variant="3" data-size="XS" onclick="toggleSizeInput(this.dataset.variant,this.dataset.size,this)"  style="padding:6px 14px;border-radius:6px;border:1px solid var(--border);background:var(--bg);color:var(--gray);font-size:12px;font-weight:600;cursor:pointer;transition:all 0.15s;">XS</button>
-            <button type="button" data-variant="3" data-size="S" onclick="toggleSizeInput(this.dataset.variant,this.dataset.size,this)"   style="padding:6px 14px;border-radius:6px;border:1px solid var(--border);background:var(--bg);color:var(--gray);font-size:12px;font-weight:600;cursor:pointer;transition:all 0.15s;">S</button>
-            <button type="button" data-variant="3" data-size="M" onclick="toggleSizeInput(this.dataset.variant,this.dataset.size,this)"   style="padding:6px 14px;border-radius:6px;border:1px solid var(--border);background:var(--bg);color:var(--gray);font-size:12px;font-weight:600;cursor:pointer;transition:all 0.15s;">M</button>
-            <button type="button" data-variant="3" data-size="L" onclick="toggleSizeInput(this.dataset.variant,this.dataset.size,this)"   style="padding:6px 14px;border-radius:6px;border:1px solid var(--border);background:var(--bg);color:var(--gray);font-size:12px;font-weight:600;cursor:pointer;transition:all 0.15s;">L</button>
-            <button type="button" data-variant="3" data-size="XL" onclick="toggleSizeInput(this.dataset.variant,this.dataset.size,this)"  style="padding:6px 14px;border-radius:6px;border:1px solid var(--border);background:var(--bg);color:var(--gray);font-size:12px;font-weight:600;cursor:pointer;transition:all 0.15s;">XL</button>
-            <button type="button" data-variant="3" data-size="XXL" onclick="toggleSizeInput(this.dataset.variant,this.dataset.size,this)" style="padding:6px 14px;border-radius:6px;border:1px solid var(--border);background:var(--bg);color:var(--gray);font-size:12px;font-weight:600;cursor:pointer;transition:all 0.15s;">XXL</button>
-          </div>
-          <div id="sizeInputs_3"></div>
-        </div>
-        <div class="form-group">
-          <label class="form-label">Image</label>
-          <label style="display:flex;align-items:center;gap:10px;padding:10px 14px;background:var(--bg);border:1px dashed var(--purple);border-radius:8px;cursor:pointer;font-size:12px;color:var(--gray);">
-            <span style="font-size:18px;">📷</span>
-            <span id="imgTxt3">Click to upload</span>
-            <input name="image_3" type="file" accept="image/*" style="display:none;" onchange="previewVariantImg(this,3)">
-          </label>
-          <img id="imgPrev3" src="" style="display:none;width:100%;height:80px;object-fit:cover;border-radius:6px;margin-top:6px;">
-        </div>
-      </div>
-    </div>
+    <div id="variantRows"></div>
     <input type="hidden" name="variant_count" id="variantCountInput" value="1">
-    <div id="addFormActions" style="display:flex;gap:10px;margin-top:8px;">
+    <div id="addFormActions" style="display:none;gap:10px;margin-top:8px;">
       <button type="submit" id="addSubmitBtn" class="btn btn-gold" style="flex:1;">Add Product</button>
       <button type="button" class="btn btn-ghost" onclick="closeModal('addModal');resetAddModal();">Cancel</button>
     </div>
@@ -1489,6 +1365,57 @@ def admin_products():
 
 <script>
 let _nameCheckTimer = null;
+var _STYLE_COLORS = [
+  {{bg:'rgba(232,184,75,0.05)',border:'rgba(232,184,75,0.2)',label:'var(--gold)'}},
+  {{bg:'rgba(61,142,248,0.05)',border:'rgba(61,142,248,0.2)',label:'var(--blue)'}},
+  {{bg:'rgba(168,85,247,0.05)',border:'rgba(168,85,247,0.2)',label:'var(--purple)'}},
+  {{bg:'rgba(46,213,115,0.05)',border:'rgba(46,213,115,0.2)',label:'var(--green)'}},
+  {{bg:'rgba(255,71,87,0.05)',border:'rgba(255,71,87,0.2)',label:'var(--red)'}},
+];
+var _SIZES = ['XS','S','M','L','XL','XXL'];
+
+function buildStyleRows() {{
+  var n = parseInt(document.getElementById('styleCountInput').value) || 1;
+  if (n < 1) n = 1;
+  if (n > 20) n = 20;
+  document.getElementById('variantCountInput').value = n;
+  var container = document.getElementById('variantRows');
+  container.innerHTML = '';
+  for (var i = 1; i <= n; i++) {{
+    var col = _STYLE_COLORS[(i-1) % _STYLE_COLORS.length];
+    var sizeBtns = _SIZES.map(function(sz) {{
+      return '<button type="button" data-variant="'+i+'" data-size="'+sz+'" onclick="toggleSizeInput(this.dataset.variant,this.dataset.size,this)" '
+        +'style="padding:6px 14px;border-radius:6px;border:1px solid var(--border);background:var(--bg);color:var(--gray);font-size:12px;font-weight:600;cursor:pointer;transition:all 0.15s;">'+sz+'</button>';
+    }}).join('');
+    container.innerHTML += '<div class="variant-row" id="vrow'+i+'" style="background:'+col.bg+';border:1px solid '+col.border+';border-radius:10px;padding:14px;margin-bottom:12px;">'
+      +'<div style="font-size:11px;font-weight:700;color:'+col.label+';text-transform:uppercase;letter-spacing:1px;margin-bottom:10px;">Style '+i+'</div>'
+      +'<div class="form-row">'
+        +'<div class="form-group"><label class="form-label">Price in USD ($)</label>'
+          +'<input name="price_'+i+'" type="number" step="0.01" class="form-input" '+(i===1?'required':'')+' placeholder="Enter price"></div>'
+        +'<div class="form-group"><label class="form-label">Stock</label>'
+          +'<input name="stock_'+i+'" type="number" value="0" class="form-input" style="color:var(--gold);" title="Auto-calculated from sizes"></div>'
+      +'</div>'
+      +'<div class="form-group"><label class="form-label">Description / Style Details</label>'
+        +'<input name="desc_'+i+'" class="form-input" placeholder="e.g. White with pink print"></div>'
+      +'<div class="form-group">'
+        +'<label class="form-label">Sizes <span style="font-size:10px;color:var(--gray);font-weight:400;text-transform:none;letter-spacing:0;">(tap a size to set its stock quantity)</span></label>'
+        +'<div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px;">'+sizeBtns+'</div>'
+        +'<div id="sizeInputs_'+i+'"></div>'
+      +'</div>'
+      +'<div class="form-group"><label class="form-label">Image</label>'
+        +'<label style="display:flex;align-items:center;gap:10px;padding:10px 14px;background:var(--bg);border:1px dashed '+col.label+';border-radius:8px;cursor:pointer;font-size:12px;color:var(--gray);">'
+          +'<span style="font-size:18px;">📷</span>'
+          +'<span id="imgTxt'+i+'">Click to upload</span>'
+          +'<input name="image_'+i+'" type="file" accept="image/*" style="display:none;" onchange="previewVariantImg(this,'+i+')">'
+        +'</label>'
+        +'<img id="imgPrev'+i+'" src="" style="display:none;width:100%;height:80px;object-fit:cover;border-radius:6px;margin-top:6px;">'
+      +'</div>'
+    +'</div>';
+  }}
+  document.getElementById('addFormActions').style.display = 'flex';
+  updateVariantPriceLabels();
+}}
+
 function toggleGroup(gid) {{
     var rows = document.querySelectorAll('.variant-row-' + gid);
     var hrow = document.getElementById('hrow-' + gid);
@@ -1538,17 +1465,11 @@ function clearNameAndReset() {{
 function resetAddModal() {{
     document.getElementById('addNameInput').value = '';
     document.getElementById('addSubmitBtn').textContent = 'Add Product';
+    document.getElementById('styleCountInput').value = '1';
+    document.getElementById('variantRows').innerHTML = '';
+    document.getElementById('addFormActions').style.display = 'none';
+    document.getElementById('variantCountInput').value = '1';
     hideVariantWarning();
-    // Clear size buttons and inputs for all variants
-    [1,2,3].forEach(function(v) {{
-        var cont = document.getElementById('sizeInputs_' + v);
-        if (cont) cont.innerHTML = '';
-        // Reset size buttons style
-        var parent = cont ? cont.previousElementSibling : null;
-        if (parent) parent.querySelectorAll('button').forEach(function(b) {{
-            b.style.background = 'var(--bg)'; b.style.borderColor = 'var(--border)'; b.style.color = 'var(--gray)';
-        }});
-    }});
 }}
 var _activeSizes = {{}};
 function toggleSizeInput(variant, size, btn) {{

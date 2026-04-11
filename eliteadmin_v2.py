@@ -428,9 +428,17 @@ def sidebar(active='dashboard'):
 def page(content, active='dashboard', title='Admin'):
     flashes = ''.join(f'<div class="flash {cat}">{msg}</div>' for cat,msg in (session.pop('_flashes', None) or []))
     return f'''<!DOCTYPE html><html><head>
-<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,shrink-to-fit=no">
 <title>{title} — Elite Admin</title>
 <style>{BASE_STYLE}</style>
+<script>
+// Force viewport to reset to fit-screen on every page load
+(function(){{
+  var vp = document.querySelector('meta[name=viewport]');
+  if(vp) vp.content = 'width=device-width,initial-scale=1,shrink-to-fit=no';
+}})();
+</script>
 </head><body>
 <button class="toggle-btn" id="sidebarToggle" onclick="toggleSidebar()" title="Toggle Sidebar">❮</button>
 <button class="admin-bell-btn" id="adminBellBtn" onclick="toggleAdminNotifs()" title="Notifications">
@@ -1248,7 +1256,7 @@ def admin_login():
             return redirect(url_for('admin_dashboard'))
         error = 'Incorrect password'
     return render_template_string(f'''<!DOCTYPE html><html><head>
-<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,shrink-to-fit=no">
 <title>Admin Login</title>
 <style>{BASE_STYLE}
 .login-card form{{text-align:left;}}

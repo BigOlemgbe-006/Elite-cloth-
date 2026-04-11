@@ -316,6 +316,66 @@ select.form-input{cursor:pointer;}
 .tab{padding:12px 22px;font-size:13px;font-weight:600;color:var(--gray);cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px;transition:all 0.15s;}
 .tab.active{color:var(--gold);border-bottom-color:var(--gold);}
 @media(max-width:900px){.stats-grid{grid-template-columns:1fr 1fr;}}
+@media(max-width:768px){
+  /* ── Login page ── */
+  .login-wrap{padding:0;align-items:stretch;}
+  .login-card{width:100%;border-radius:0;padding:40px 24px;min-height:100vh;display:flex;flex-direction:column;justify-content:center;}
+
+  /* ── Sidebar: hide on mobile, show as slide-in drawer ── */
+  .sidebar{transform:translateX(-100%);transition:transform 0.25s ease,width 0.25s ease;width:240px!important;z-index:300;}
+  .sidebar.mobile-open{transform:translateX(0);}
+  .sidebar.collapsed{transform:translateX(-100%);}
+  .sidebar-overlay{display:none;position:fixed;inset:0;background:rgba(0,0,0,0.6);z-index:299;}
+  .sidebar-overlay.open{display:block;}
+
+  /* ── Main content: full width on mobile ── */
+  .main{margin-left:0!important;padding:60px 16px 16px 16px;}
+  .layout.collapsed .main{margin-left:0!important;}
+
+  /* ── Toggle button: top-left hamburger ── */
+  .toggle-btn{left:12px!important;top:12px;width:38px;height:38px;font-size:16px;}
+
+  /* ── Bell button ── */
+  .admin-bell-btn{top:12px;right:12px;}
+
+  /* ── Notification panel: full width ── */
+  .admin-notif-panel{width:calc(100vw - 24px);right:12px;top:60px;}
+
+  /* ── Page header ── */
+  .page-header{margin-bottom:16px;flex-wrap:wrap;gap:10px;}
+  .page-title{font-size:20px;}
+
+  /* ── Stats grid: 2 cols on mobile ── */
+  .stats-grid{grid-template-columns:1fr 1fr;gap:10px;margin-bottom:16px;}
+  .stat-card{padding:14px;}
+  .stat-value{font-size:20px;}
+
+  /* ── Tables: horizontal scroll ── */
+  .card{overflow-x:auto;}
+  table{min-width:500px;}
+  th,td{padding:10px 12px;font-size:12px;}
+
+  /* ── Search bar: stack vertically ── */
+  .card form[style*="flex"]{flex-wrap:wrap;}
+  .search-input{width:100%!important;}
+
+  /* ── Modals: full screen on mobile ── */
+  .modal{width:100%!important;max-width:100vw!important;border-radius:16px 16px 0 0;margin:auto 0 0 0;max-height:92vh;}
+  .modal-overlay{align-items:flex-end;padding:0;}
+
+  /* ── Form rows: single column ── */
+  .form-row{grid-template-columns:1fr;}
+
+  /* ── Charts: full width ── */
+  div[style*="grid-template-columns:1fr 1fr"]{grid-template-columns:1fr!important;}
+}
+@media(max-width:480px){
+  .stats-grid{grid-template-columns:1fr 1fr;}
+  .stat-value{font-size:18px;}
+  .page-title{font-size:18px;}
+  .main{padding:60px 12px 12px 12px;}
+  .form-input{font-size:16px;}
+}
 """
 
 # ─────────────────────────────────────────
@@ -440,6 +500,7 @@ document.addEventListener('click',function(e){{
 }});
 </script>
 <div class="layout" id="adminLayout">
+<div class="sidebar-overlay" id="sidebarOverlay" onclick="closeMobileSidebar()"></div>
 {sidebar(active)}
 <div class="main" id="adminMain">
 {flashes}
@@ -738,25 +799,64 @@ function previewImg(input) {{
     }};
     reader.readAsDataURL(file);
 }}
+function isMobile(){{ return window.innerWidth <= 768; }}
+function closeMobileSidebar(){{
+    document.getElementById('adminSidebar').classList.remove('mobile-open');
+    document.getElementById('sidebarOverlay').classList.remove('open');
+}}
 function toggleSidebar() {{
     const sidebar = document.getElementById('adminSidebar');
     const layout  = document.getElementById('adminLayout');
     const btn     = document.getElementById('sidebarToggle');
-    const collapsed = sidebar.classList.toggle('collapsed');
-    layout.classList.toggle('collapsed', collapsed);
-    btn.classList.toggle('collapsed', collapsed);
-    btn.textContent = collapsed ? '❯' : '❮';
-    localStorage.setItem('elite_admin_sidebar', collapsed ? '1' : '0');
+    const overlay = document.getElementById('sidebarOverlay');
+    if (isMobile()) {{
+        // Mobile: slide-in drawer
+        const isOpen = sidebar.classList.toggle('mobile-open');
+        overlay.classList.toggle('open', isOpen);
+        btn.textContent = isOpen ? '✕' : '☰';
+    }} else {{
+        // Desktop: collapse to icons
+        const collapsed = sidebar.classList.toggle('collapsed');
+        layout.classList.toggle('collapsed', collapsed);
+        btn.classList.toggle('collapsed', collapsed);
+        btn.textContent = collapsed ? '❯' : '❮';
+        localStorage.setItem('elite_admin_sidebar', collapsed ? '1' : '0');
+    }}
 }}
 document.addEventListener('DOMContentLoaded', () => {{
-    const savedState = localStorage.getItem('elite_admin_sidebar');
-    if (savedState === '1') {{
-        const sidebar = document.getElementById('adminSidebar');
-        const layout  = document.getElementById('adminLayout');
-        const btn     = document.getElementById('sidebarToggle');
-        if(sidebar) sidebar.classList.add('collapsed');
-        if(layout)  layout.classList.add('collapsed');
-        if(btn)  {{ btn.classList.add('collapsed'); btn.textContent = '❯'; }}
+    const btn = document.getElementById('sidebarToggle');
+    if (isMobile()) {{
+        // Mobile: start with hamburger, sidebar hidden
+        if(btn) btn.textContent = '☰';
+    }} else {{
+        const savedState = localStorage.getItem('elite_admin_sidebar');
+        if (savedState === '1') {{
+            const sidebar = document.getElementById('adminSidebar');
+            const layout  = document.getElementById('adminLayout');
+            if(sidebar) sidebar.classList.add('collapsed');
+            if(layout)  layout.classList.add('collapsed');
+            if(btn)  {{ btn.classList.add('collapsed'); btn.textContent = '❯'; }}
+        }}
+    }}
+    // Close sidebar when a nav item is tapped on mobile
+    document.querySelectorAll('.nav-item').forEach(function(item){{
+        item.addEventListener('click', function(){{
+            if(isMobile()) closeMobileSidebar();
+        }});
+    }});
+}});
+// Handle resize — reset mobile state when going to desktop
+window.addEventListener('resize', function(){{
+    if(!isMobile()){{
+        closeMobileSidebar();
+        var btn = document.getElementById('sidebarToggle');
+        if(btn && !document.getElementById('adminSidebar').classList.contains('collapsed')){{
+            btn.textContent = '❮';
+        }}
+    }} else {{
+        var btn = document.getElementById('sidebarToggle');
+        var sidebar = document.getElementById('adminSidebar');
+        if(btn && !sidebar.classList.contains('mobile-open')) btn.textContent = '☰';
     }}
 }});
 function confirmDelete(msg, url){{if(confirm(msg)) window.location=url;}}
@@ -1148,7 +1248,8 @@ def admin_login():
             return redirect(url_for('admin_dashboard'))
         error = 'Incorrect password'
     return render_template_string(f'''<!DOCTYPE html><html><head>
-<meta charset="UTF-8"><title>Admin Login</title>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Admin Login</title>
 <style>{BASE_STYLE}
 .login-card form{{text-align:left;}}
 </style></head><body>

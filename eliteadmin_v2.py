@@ -447,29 +447,16 @@ document.addEventListener('click',function(e){{
 
 <!-- RESTOCK MODAL -->
 <div class="modal-overlay" id="restockModal">
-<div class="modal" style="max-width:440px;">
+<div class="modal" style="max-width:480px;">
   <h3>📦 Restock Size</h3>
   <div style="background:rgba(232,184,75,0.08);border:1px solid rgba(232,184,75,0.2);border-radius:10px;padding:14px 16px;margin-bottom:20px;">
     <div style="font-size:14px;font-weight:700;color:var(--white)" id="rsProdName">—</div>
-    <div style="font-size:12px;color:var(--gray);margin-top:4px;">Select the size you want to restock below</div>
+    <div style="font-size:12px;color:var(--gray);margin-top:4px;">Tap a size to set its restock quantity. You can select multiple sizes.</div>
   </div>
   <div class="form-group">
-    <label class="form-label">Select Size</label>
-    <div id="rsSizeButtons" style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px;"></div>
-    <div id="rsSelectedSizeInfo" style="display:none;background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.1);border-radius:8px;padding:10px 14px;margin-bottom:14px;">
-      <span style="font-size:12px;color:var(--gray);">Current stock for <strong id="rsSelectedSizeName" style="color:var(--white);">—</strong>: </span>
-      <span id="rsCurrentStock" style="font-size:12px;font-weight:700;">—</span>
-    </div>
-  </div>
-  <div class="form-group" id="rsQtyGroup" style="display:none;">
-    <label class="form-label">Add Stock Quantity</label>
-    <input type="number" id="rsQtyInput" class="form-input" min="1" placeholder="e.g. 20" value="10">
-  </div>
-  <div id="rsQuickBtns" style="display:none;gap:8px;margin-top:4px;flex-wrap:wrap;">
-    <button class="btn btn-ghost" style="font-size:12px;" onclick="var i=document.getElementById('rsQtyInput');i.value=parseInt(i.value||0)+5">+5</button>
-    <button class="btn btn-ghost" style="font-size:12px;" onclick="var i=document.getElementById('rsQtyInput');i.value=parseInt(i.value||0)+10">+10</button>
-    <button class="btn btn-ghost" style="font-size:12px;" onclick="var i=document.getElementById('rsQtyInput');i.value=parseInt(i.value||0)+20">+20</button>
-    <button class="btn btn-ghost" style="font-size:12px;" onclick="var i=document.getElementById('rsQtyInput');i.value=parseInt(i.value||0)+50">+50</button>
+    <label class="form-label">Select Sizes</label>
+    <div id="rsSizeButtons" style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px;"></div>
+    <div id="rsSizeInputs"></div>
   </div>
   <div style="display:flex;gap:10px;margin-top:20px;">
     <button class="btn btn-gold" style="flex:1;" id="rsSubmitBtn" onclick="submitRestock()" disabled>✅ Add Stock</button>
@@ -483,108 +470,140 @@ function closeModal(id){{document.getElementById(id).classList.remove('open');do
 function showToast(msg){{var t=document.createElement('div');t.style.cssText='position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:#e8b84b;color:#000;padding:12px 28px;border-radius:40px;font-size:13px;font-weight:700;z-index:9999;';t.textContent=msg;document.body.appendChild(t);setTimeout(()=>t.remove(),3000);}}
 var _rsPid=null,_rsSize=null;
 var ALL_SIZES=['XS','S','M','L','XL','XXL'];
+// Tracks selected sizes and their qty inputs: {{sz: inputEl}}
+var _rsSelected={{}};
+
+function _renderSizeButtons(sizes){{
+  var container=document.getElementById('rsSizeButtons');
+  var inputsContainer=document.getElementById('rsSizeInputs');
+  container.innerHTML='';
+  inputsContainer.innerHTML='';
+  _rsSelected={{}};
+  document.getElementById('rsSubmitBtn').disabled=true;
+  ALL_SIZES.forEach(function(sz){{
+    var stk=sizes[sz]!==undefined?sizes[sz]:0;
+    var btn=document.createElement('button');
+    btn.className='btn btn-ghost';
+    btn.id='rsbtn-'+sz;
+    btn.style.cssText='font-size:12px;padding:6px 14px;display:flex;flex-direction:column;align-items:center;gap:2px;min-width:52px;transition:all 0.15s;';
+    btn.innerHTML='<span style="font-weight:700;font-size:13px;">'+sz+'</span>'
+      +'<span style="font-size:10px;color:'+(stk===0?'var(--red)':(stk>=15?'var(--green)':'var(--gold)'))+';font-weight:700;">'+(stk===0?'0 ⚠':stk)+' left</span>';
+    btn.onclick=function(){{
+      if(_rsSelected[sz]){{
+        // Deselect
+        delete _rsSelected[sz];
+        btn.style.background='';btn.style.borderColor='';btn.style.color='';
+        var row=document.getElementById('rsrow-'+sz);
+        if(row)row.remove();
+      }}else{{
+        // Select — add qty input row
+        _rsSelected[sz]=true;
+        btn.style.background='rgba(232,184,75,0.2)';
+        btn.style.borderColor='var(--gold)';
+        var row=document.createElement('div');
+        row.id='rsrow-'+sz;
+        row.style.cssText='display:flex;align-items:center;gap:12px;padding:10px 14px;background:rgba(232,184,75,0.06);border:1px solid rgba(232,184,75,0.2);border-radius:8px;margin-bottom:8px;';
+        var lbl=document.createElement('span');
+        lbl.style.cssText='font-size:13px;font-weight:700;color:var(--gold);min-width:36px;';
+        lbl.textContent=sz;
+        var curSpan=document.createElement('span');
+        curSpan.style.cssText='font-size:11px;color:var(--gray);flex:1;';
+        curSpan.textContent='Currently: '+stk;
+        var inp=document.createElement('input');
+        inp.type='number';inp.min='1';inp.value='10';inp.placeholder='qty';
+        inp.id='rsinp-'+sz;
+        inp.style.cssText='width:80px;padding:6px 10px;background:var(--bg);border:1px solid var(--border);border-radius:6px;color:var(--white);font-size:13px;outline:none;text-align:center;';
+        inp.addEventListener('focus',function(){{inp.style.borderColor='var(--gold)';}});
+        inp.addEventListener('blur',function(){{inp.style.borderColor='var(--border)';}});
+        inp.addEventListener('input',function(){{_updateSubmitBtn();}});
+        row.appendChild(lbl);row.appendChild(curSpan);row.appendChild(inp);
+        inputsContainer.appendChild(row);
+        inp.focus();
+      }}
+      _updateSubmitBtn();
+    }};
+    container.appendChild(btn);
+  }});
+}}
+
+function _updateSubmitBtn(){{
+  var anySelected=Object.keys(_rsSelected).length>0;
+  var anyQty=false;
+  Object.keys(_rsSelected).forEach(function(sz){{
+    var inp=document.getElementById('rsinp-'+sz);
+    if(inp&&parseInt(inp.value)>0)anyQty=true;
+  }});
+  document.getElementById('rsSubmitBtn').disabled=!(anySelected&&anyQty);
+}}
 
 function openRestockDirect(pid,name,size,stock){{
-  // Dashboard buttons: size already known, skip picker — go straight to qty input
   _rsPid=pid;_rsSize=size;
-  var nm=document.getElementById('rsProdName');
-  if(nm)nm.textContent=name;
-  // Hide size picker, show qty directly
-  document.getElementById('rsSizeButtons').innerHTML='';
-  var sizeLabel=document.getElementById('rsDirectSizeLabel');
-  if(sizeLabel)sizeLabel.textContent='Size: '+size;
-  document.getElementById('rsSelectedSizeInfo').style.display='block';
-  document.getElementById('rsSelectedSizeName').textContent=size;
-  var sc=document.getElementById('rsCurrentStock');
-  sc.textContent=stock===0?'🔴 Out of stock':'⚠️ '+stock+' units';
-  sc.style.color=stock===0?'var(--red)':'var(--gold)';
-  document.getElementById('rsQtyGroup').style.display='block';
-  document.getElementById('rsQuickBtns').style.display='flex';
-  document.getElementById('rsSubmitBtn').disabled=false;
-  if(document.getElementById('rsQtyInput'))document.getElementById('rsQtyInput').value=10;
-  openModal('restockModal');
-}}
-function openRestockModal(pid,name,size,stock){{
-  _rsPid=pid;_rsSize=null;
-  var nm=document.getElementById('rsProdName');
-  if(nm)nm.textContent=name;
-  // Reset UI
-  document.getElementById('rsSelectedSizeInfo').style.display='none';
-  document.getElementById('rsQtyGroup').style.display='none';
-  document.getElementById('rsQuickBtns').style.display='none';
-  document.getElementById('rsSubmitBtn').disabled=true;
-  if(document.getElementById('rsQtyInput'))document.getElementById('rsQtyInput').value=10;
-  // Fetch current size stocks for this product then render buttons
+  document.getElementById('rsProdName').textContent=name;
+  // Fetch sizes then auto-select the given size
   fetch('/admin-panel/products/'+pid+'/size-stocks')
     .then(function(r){{return r.json();}})
     .then(function(d){{
-      var container=document.getElementById('rsSizeButtons');
-      container.innerHTML='';
       var sizes=d.sizes||{{}};
-      ALL_SIZES.forEach(function(sz){{
-        var stk=sizes[sz]!==undefined?sizes[sz]:0;
-        var btn=document.createElement('button');
-        btn.className='btn btn-ghost';
-        btn.style.cssText='font-size:12px;padding:6px 14px;display:flex;flex-direction:column;align-items:center;gap:2px;min-width:52px;';
-        btn.innerHTML='<span style="font-weight:700;font-size:13px;">'+sz+'</span><span style="font-size:10px;color:'+(stk===0?'var(--red)':(stk>=15?'var(--green)':'var(--gold)'))+';font-weight:700;">'+(stk===0?'0 ⚠':stk)+' left</span>';
-        btn.onclick=function(){{
-          // Deselect all
-          container.querySelectorAll('button').forEach(function(b){{b.style.background='';b.style.borderColor='';b.style.color='';}});
-          // Highlight selected
-          btn.style.background='rgba(232,184,75,0.2)';
-          btn.style.borderColor='var(--gold)';
-          _rsSize=sz;
-          // Show info
-          document.getElementById('rsSelectedSizeName').textContent=sz;
-          var sc=document.getElementById('rsCurrentStock');
-          sc.textContent=stk===0?'🔴 Out of stock':'⚠️ '+stk+' units';
-          sc.style.color=stk===0?'var(--red)':(stk>=15?'var(--green)':'var(--gold)');
-          document.getElementById('rsSelectedSizeInfo').style.display='block';
-          document.getElementById('rsQtyGroup').style.display='block';
-          document.getElementById('rsQuickBtns').style.display='flex';
-          document.getElementById('rsSubmitBtn').disabled=false;
-        }};
-        container.appendChild(btn);
-      }});
-    }})
-    .catch(function(){{
-      // Fallback: show static buttons with no stock info
-      var container=document.getElementById('rsSizeButtons');
-      container.innerHTML='';
-      ALL_SIZES.forEach(function(sz){{
-        var btn=document.createElement('button');
-        btn.className='btn btn-ghost';
-        btn.style.cssText='font-size:12px;padding:6px 14px;';
-        btn.textContent=sz;
-        btn.onclick=function(){{
-          container.querySelectorAll('button').forEach(function(b){{b.style.background='';b.style.borderColor='';}});
-          btn.style.background='rgba(232,184,75,0.2)';btn.style.borderColor='var(--gold)';
-          _rsSize=sz;
-          document.getElementById('rsQtyGroup').style.display='block';
-          document.getElementById('rsQuickBtns').style.display='flex';
-          document.getElementById('rsSubmitBtn').disabled=false;
-        }};
-        container.appendChild(btn);
-      }});
+      _renderSizeButtons(sizes);
+      // Auto-click the target size button
+      var btn=document.getElementById('rsbtn-'+size);
+      if(btn)btn.click();
+    }}).catch(function(){{
+      var sizes={{}};ALL_SIZES.forEach(function(s){{sizes[s]=0;}});
+      _renderSizeButtons(sizes);
+      var btn=document.getElementById('rsbtn-'+size);
+      if(btn)btn.click();
     }});
   openModal('restockModal');
 }}
+
+function openRestockModal(pid,name,size,stock){{
+  _rsPid=pid;_rsSize=null;
+  document.getElementById('rsProdName').textContent=name;
+  fetch('/admin-panel/products/'+pid+'/size-stocks')
+    .then(function(r){{return r.json();}})
+    .then(function(d){{
+      _renderSizeButtons(d.sizes||{{}});
+    }}).catch(function(){{
+      var sizes={{}};ALL_SIZES.forEach(function(s){{sizes[s]=0;}});
+      _renderSizeButtons(sizes);
+    }});
+  openModal('restockModal');
+}}
+
 function submitRestock(){{
-  if(!_rsSize){{showToast('Please select a size first');return;}}
-  var qi=document.getElementById('rsQtyInput');
-  var qty=qi?parseInt(qi.value):0;
-  if(!qty||qty<1){{showToast('Please enter a valid quantity');return;}}
-  fetch('/admin-panel/products/'+_rsPid+'/restock-size',{{
-    method:'POST',
-    headers:{{'Content-Type':'application/json'}},
-    body:JSON.stringify({{size:_rsSize,stock:qty}})
-  }}).then(function(r){{return r.json();}}).then(function(d){{
-    if(d.success){{
-      showToast('✅ Added '+qty+' to size '+_rsSize+'. New total: '+d.new_stock+' units!');
-      closeModal('restockModal');
-      setTimeout(function(){{location.reload();}},800);
-    }}else{{showToast('❌ Failed to update stock');}}
+  var selected=Object.keys(_rsSelected);
+  if(selected.length===0){{showToast('Please select at least one size');return;}}
+  var tasks=[];
+  var valid=true;
+  selected.forEach(function(sz){{
+    var inp=document.getElementById('rsinp-'+sz);
+    var qty=inp?parseInt(inp.value):0;
+    if(!qty||qty<1){{valid=false;showToast('Enter a valid quantity for size '+sz);return;}}
+    tasks.push({{size:sz,stock:qty}});
   }});
+  if(!valid)return;
+  // Submit all sizes sequentially
+  var results=[];
+  function next(i){{
+    if(i>=tasks.length){{
+      var summary=results.map(function(r){{return 'Size '+r.size+': +'+r.added+' (now '+r.total+')'}}).join(' | ');
+      showToast('✅ Restocked — '+summary);
+      closeModal('restockModal');
+      setTimeout(function(){{location.reload();}},900);
+      return;
+    }}
+    var t=tasks[i];
+    fetch('/admin-panel/products/'+_rsPid+'/restock-size',{{
+      method:'POST',
+      headers:{{'Content-Type':'application/json'}},
+      body:JSON.stringify({{size:t.size,stock:t.stock}})
+    }}).then(function(r){{return r.json();}}).then(function(d){{
+      if(d.success)results.push({{size:t.size,added:t.stock,total:d.new_stock}});
+      next(i+1);
+    }}).catch(function(){{next(i+1);}});
+  }}
+  next(0);
 }}
 document.addEventListener('click',function(e){{
   if(e.target.classList.contains('modal-overlay')&&e.target.classList.contains('open')){{

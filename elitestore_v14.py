@@ -3676,9 +3676,10 @@ function selectSize(btn, size) {
     const s = parseInt(btn.dataset.stock || 99);
     const noteEl = document.getElementById('sizeStockNote');
     if (noteEl) {
-        if (s <= 3) noteEl.textContent = '⚠️ Only ' + s + ' left in ' + size;
+        if (s === 0) noteEl.textContent = '';
+        else if (s <= 3) noteEl.textContent = '⚠️ Only ' + s + ' left in ' + size;
         else if (s <= 8) noteEl.textContent = s + ' available in ' + size;
-        else noteEl.textContent = '';
+        else noteEl.textContent = '✓ ' + s + ' available in ' + size;
     }
 }
 function changeDetailQty(delta) {

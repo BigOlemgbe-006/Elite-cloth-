@@ -845,38 +845,25 @@ nav {
     position: relative;
     overflow: hidden;
 }
-.hero-clothes-bg {
+.hero-slideshow {
     position: absolute; inset: 0;
-    display: flex; pointer-events: none;
-    gap: 10px;
+    pointer-events: none;
 }
-.hero-clothes-col {
-    flex: 1; display: flex; flex-direction: column;
-    align-items: center; gap: 10px;
-    will-change: transform;
+.hero-slide-layer {
+    position: absolute; inset: 0;
+    background-size: cover;
+    background-position: center;
+    filter: brightness(0.5) saturate(0.85);
+    transition: opacity 1s ease;
 }
-.hero-clothes-col:nth-child(1){animation:hcScroll 18s linear infinite;}
-.hero-clothes-col:nth-child(2){animation:hcScroll 24s linear infinite;animation-delay:-6s;}
-.hero-clothes-col:nth-child(3){animation:hcScroll 20s linear infinite;animation-delay:-12s;}
-.hero-clothes-col:nth-child(4){animation:hcScroll 22s linear infinite;animation-delay:-3s;}
-.hero-clothes-col:nth-child(5){animation:hcScroll 19s linear infinite;animation-delay:-9s;}
-.hero-clothes-col:nth-child(6){animation:hcScroll 25s linear infinite;animation-delay:-15s;}
-.hero-clothes-col:nth-child(7){animation:hcScroll 21s linear infinite;animation-delay:-7s;}
-@keyframes hcScroll{0%{transform:translateY(0)}100%{transform:translateY(-50%)}}
-.hero-cloth-img {
-    width: 100%; height: 120px;
-    object-fit: cover;
-    border-radius: 8px;
-    opacity: 0.32;
-    filter: brightness(0.75) saturate(0.85);
-    flex-shrink: 0;
-}
+#heroLayerA { z-index: 1; }
+#heroLayerB { z-index: 0; }
 .hero::before {
     content: '';
-    position: absolute; inset: 0; z-index: 1;
-    background: radial-gradient(ellipse 60% 70% at 50% 50%, rgba(10,10,10,0.4) 10%, rgba(10,10,10,0.97) 100%);
+    position: absolute; inset: 0; z-index: 2;
+    background: radial-gradient(ellipse 65% 75% at 50% 50%, rgba(10,10,10,0.3) 0%, rgba(10,10,10,0.88) 100%);
 }
-.hero-content { position: relative; z-index: 2; }
+.hero-content { position: relative; z-index: 3; }
 .hero h1 {
     font-family: 'Playfair Display', serif;
     font-size: clamp(48px, 8vw, 96px);
@@ -2256,7 +2243,10 @@ HOME_HTML = '''<!DOCTYPE html>
 </nav>
 
 <div class="hero">
-    <div class="hero-clothes-bg" id="heroClothsBg"></div>
+    <div class="hero-slideshow" id="heroSlideshow">
+      <div class="hero-slide-layer" id="heroLayerA"></div>
+      <div class="hero-slide-layer" id="heroLayerB"></div>
+    </div>
     <div class="hero-content">
         <h1>ELITE<br><span>CLOTH</span><br>STORE</h1>
         <p>Premium Fashion for Everyone</p>
@@ -2269,61 +2259,64 @@ HOME_HTML = '''<!DOCTYPE html>
 <script>
 (function(){
   var imgs=[
-    'https://images.unsplash.com/photo-1521572163474-6864f9cf17ab?w=200&q=70&auto=format&fit=crop',
-    'https://images.unsplash.com/photo-1544022613-e87ca75a784a?w=200&q=70&auto=format&fit=crop',
-    'https://images.unsplash.com/photo-1591047139829-d91aecb6caea?w=200&q=70&auto=format&fit=crop',
-    'https://images.unsplash.com/photo-1624378439575-d8705ad7ae80?w=200&q=70&auto=format&fit=crop',
-    'https://images.unsplash.com/photo-1583496661160-fb5218afa9a0?w=200&q=70&auto=format&fit=crop',
-    'https://images.unsplash.com/photo-1485462537746-965f33f52f7d?w=200&q=70&auto=format&fit=crop',
-    'https://images.unsplash.com/photo-1596755094514-f87e34085b2c?w=200&q=70&auto=format&fit=crop',
-    'https://images.unsplash.com/photo-1620799140408-edc6dcb6d633?w=200&q=70&auto=format&fit=crop',
-    'https://images.unsplash.com/photo-1473966968600-fa801b869a1a?w=200&q=70&auto=format&fit=crop',
-    'https://images.unsplash.com/photo-1551488831-00ddcb6c6bd3?w=200&q=70&auto=format&fit=crop',
-    'https://images.unsplash.com/photo-1503342217505-b0a15ec3261c?w=200&q=70&auto=format&fit=crop',
-    'https://images.unsplash.com/photo-1523381210434-271e8be1f52b?w=200&q=70&auto=format&fit=crop',
-    'https://images.unsplash.com/photo-1577900232427-18219b9166a0?w=200&q=70&auto=format&fit=crop',
-    'https://images.unsplash.com/photo-1554568218-0f1715e72254?w=200&q=70&auto=format&fit=crop',
-    'https://images.unsplash.com/photo-1516762689617-e1cffcef479d?w=200&q=70&auto=format&fit=crop',
-    'https://images.unsplash.com/photo-1594938298603-c8148c4b4f8e?w=200&q=70&auto=format&fit=crop',
-    'https://images.unsplash.com/photo-1552902865-b72c031ac5ea?w=200&q=70&auto=format&fit=crop',
-    'https://images.unsplash.com/photo-1583743814966-8936f5b7be1a?w=200&q=70&auto=format&fit=crop',
-    'https://images.unsplash.com/photo-1503344423814-d5e0983a95a5?w=200&q=70&auto=format&fit=crop',
-    'https://images.unsplash.com/photo-1576566588028-4147f3842f27?w=200&q=70&auto=format&fit=crop',
-    'https://images.unsplash.com/photo-1558769132-cb1aea458c5e?w=200&q=70&auto=format&fit=crop',
-    'https://images.unsplash.com/photo-1512436991641-6745cdb1723f?w=200&q=70&auto=format&fit=crop',
-    'https://images.unsplash.com/photo-1525507119028-ed4c629a60a3?w=200&q=70&auto=format&fit=crop',
-    'https://images.unsplash.com/photo-1434389677669-e08b4cac3105?w=200&q=70&auto=format&fit=crop',
-    'https://images.unsplash.com/photo-1560243563-062bfc001d68?w=200&q=70&auto=format&fit=crop',
-    'https://images.unsplash.com/photo-1571945153237-4929e783af4a?w=200&q=70&auto=format&fit=crop',
-    'https://images.unsplash.com/photo-1490481651871-ab68de25d43d?w=200&q=70&auto=format&fit=crop',
-    'https://images.unsplash.com/photo-1469334031218-e382a71b716b?w=200&q=70&auto=format&fit=crop',
+    'https://images.unsplash.com/photo-1521572163474-6864f9cf17ab?w=1400&q=80&auto=format&fit=crop',
+    'https://images.unsplash.com/photo-1544022613-e87ca75a784a?w=1400&q=80&auto=format&fit=crop',
+    'https://images.unsplash.com/photo-1591047139829-d91aecb6caea?w=1400&q=80&auto=format&fit=crop',
+    'https://images.unsplash.com/photo-1624378439575-d8705ad7ae80?w=1400&q=80&auto=format&fit=crop',
+    'https://images.unsplash.com/photo-1583496661160-fb5218afa9a0?w=1400&q=80&auto=format&fit=crop',
+    'https://images.unsplash.com/photo-1596755094514-f87e34085b2c?w=1400&q=80&auto=format&fit=crop',
+    'https://images.unsplash.com/photo-1620799140408-edc6dcb6d633?w=1400&q=80&auto=format&fit=crop',
+    'https://images.unsplash.com/photo-1473966968600-fa801b869a1a?w=1400&q=80&auto=format&fit=crop',
+    'https://images.unsplash.com/photo-1551488831-00ddcb6c6bd3?w=1400&q=80&auto=format&fit=crop',
+    'https://images.unsplash.com/photo-1503342217505-b0a15ec3261c?w=1400&q=80&auto=format&fit=crop',
+    'https://images.unsplash.com/photo-1523381210434-271e8be1f52b?w=1400&q=80&auto=format&fit=crop',
+    'https://images.unsplash.com/photo-1516762689617-e1cffcef479d?w=1400&q=80&auto=format&fit=crop',
+    'https://images.unsplash.com/photo-1552902865-b72c031ac5ea?w=1400&q=80&auto=format&fit=crop',
+    'https://images.unsplash.com/photo-1503344423814-d5e0983a95a5?w=1400&q=80&auto=format&fit=crop',
+    'https://images.unsplash.com/photo-1558769132-cb1aea458c5e?w=1400&q=80&auto=format&fit=crop',
+    'https://images.unsplash.com/photo-1512436991641-6745cdb1723f?w=1400&q=80&auto=format&fit=crop',
+    'https://images.unsplash.com/photo-1525507119028-ed4c629a60a3?w=1400&q=80&auto=format&fit=crop',
+    'https://images.unsplash.com/photo-1434389677669-e08b4cac3105?w=1400&q=80&auto=format&fit=crop',
+    'https://images.unsplash.com/photo-1490481651871-ab68de25d43d?w=1400&q=80&auto=format&fit=crop',
+    'https://images.unsplash.com/photo-1469334031218-e382a71b716b?w=1400&q=80&auto=format&fit=crop',
   ];
-  function shuffle(a){for(var i=a.length-1;i>0;i--){var j=Math.floor(Math.random()*(i+1));var t=a[i];a[i]=a[j];a[j]=t;}return a;}
-  var stage=document.getElementById('heroClothsBg');
-  if(!stage) return;
-  var pool=shuffle(imgs.slice());
+  function shuffle(a){var b=a.slice();for(var i=b.length-1;i>0;i--){var j=Math.floor(Math.random()*(i+1));var t=b[i];b[i]=b[j];b[j]=t;}return b;}
+
+  var pool=shuffle(imgs);
   var idx=0;
-  for(var i=0;i<7;i++){
-    var col=document.createElement('div');
-    col.className='hero-clothes-col';
-    var n=6+Math.floor(Math.random()*3);
-    var colImgs=[];
-    for(var j=0;j<n;j++){
-      colImgs.push(pool[idx % pool.length]);
-      idx++;
-    }
-    // Duplicate images so scroll loops seamlessly (translateY -50%)
-    var allImgs=colImgs.concat(colImgs);
-    allImgs.forEach(function(src){
-      var im=document.createElement('img');
-      im.className='hero-cloth-img';
-      im.src=src;
-      im.alt='';
-      im.onerror=function(){this.style.display='none';};
-      col.appendChild(im);
-    });
-    stage.appendChild(col);
+  var layerA=document.getElementById('heroLayerA');
+  var layerB=document.getElementById('heroLayerB');
+  if(!layerA||!layerB) return;
+
+  function next(){
+    idx=(idx+1)%pool.length;
+    if(idx===0) pool=shuffle(imgs);
   }
+
+  // Layer A starts visible on top, Layer B underneath
+  var topLayer=layerA, botLayer=layerB;
+  topLayer.style.backgroundImage='url('+pool[idx]+')';
+  topLayer.style.opacity='1';
+  botLayer.style.backgroundImage='url('+pool[(idx+1)%pool.length]+')';
+  botLayer.style.opacity='1';
+
+  setInterval(function(){
+    next();
+    // Load next image into the bottom layer
+    botLayer.style.backgroundImage='url('+pool[idx]+')';
+    // Fade the top layer out — bottom layer shows through
+    topLayer.style.opacity='0';
+    // After transition completes, swap roles
+    setTimeout(function(){
+      // Now bottom is visible, make it the new top
+      var tmp=topLayer; topLayer=botLayer; botLayer=tmp;
+      topLayer.style.zIndex='1'; botLayer.style.zIndex='0';
+      topLayer.style.opacity='1';
+      // Pre-load next image into bottom layer silently
+      next();
+      botLayer.style.backgroundImage='url('+pool[idx]+')';
+    }, 1000);
+  }, 3500);
 })();
 </script>
 

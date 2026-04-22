@@ -848,20 +848,34 @@ nav {
 .hero-slideshow {
     position: absolute; inset: 0;
     pointer-events: none;
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    grid-template-rows: repeat(2, 1fr);
+    gap: 4px;
 }
-.hero-slide-layer {
+.hero-tile {
+    position: relative;
+    overflow: hidden;
+    background: #111;
+}
+.hero-tile-img {
     position: absolute; inset: 0;
     background-size: cover;
     background-position: center;
-    filter: brightness(0.5) saturate(0.85);
-    transition: opacity 1s ease;
+    filter: brightness(0.52) saturate(0.85);
+    transform: translateY(100%);
+    transition: transform 0.9s cubic-bezier(0.77,0,0.175,1);
 }
-#heroLayerA { z-index: 1; }
-#heroLayerB { z-index: 0; }
+.hero-tile-img.visible {
+    transform: translateY(0);
+}
+.hero-tile-img.exit {
+    transform: translateY(-100%);
+}
 .hero::before {
     content: '';
     position: absolute; inset: 0; z-index: 2;
-    background: radial-gradient(ellipse 65% 75% at 50% 50%, rgba(10,10,10,0.3) 0%, rgba(10,10,10,0.88) 100%);
+    background: radial-gradient(ellipse 65% 75% at 50% 50%, rgba(10,10,10,0.2) 0%, rgba(10,10,10,0.85) 100%);
 }
 .hero-content { position: relative; z-index: 3; }
 .hero h1 {
@@ -1723,7 +1737,16 @@ function confirmPayment() {
                 closeCart();
                 cart = []; saveCart(); updateCartCount();
                 if(data.order_id) {
-                    window.location.href = '/store/order-confirmed/' + data.order_id;
+                    // Show loading screen while redirecting
+                    var loader = document.createElement('div');
+                    loader.style.cssText = 'position:fixed;inset:0;background:#fff;z-index:9999;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;';
+                    loader.innerHTML = '<div style="font-size:56px;">🎉</div>'
+                        + '<div style="font-family:Playfair Display,serif;font-size:22px;font-weight:700;color:#0a0a0a;">Order Placed!</div>'
+                        + '<div style="color:#888;font-size:14px;">Taking you to your confirmation...</div>'
+                        + '<div style="width:48px;height:48px;border:4px solid #f0f0f0;border-top-color:#c9a84c;border-radius:50%;animation:spin 0.8s linear infinite;margin-top:8px;"></div>'
+                        + '<style>@keyframes spin{to{transform:rotate(360deg)}}</style>';
+                    document.body.appendChild(loader);
+                    setTimeout(function(){ window.location.href = '/store/order-confirmed/' + data.order_id; }, 400);
                 } else {
                     showSuccessModal(selectedMethod);
                 }
@@ -2243,10 +2266,7 @@ HOME_HTML = '''<!DOCTYPE html>
 </nav>
 
 <div class="hero">
-    <div class="hero-slideshow" id="heroSlideshow">
-      <div class="hero-slide-layer" id="heroLayerA"></div>
-      <div class="hero-slide-layer" id="heroLayerB"></div>
-    </div>
+    <div class="hero-slideshow" id="heroSlideshow"></div>
     <div class="hero-content">
         <h1>ELITE<br><span>CLOTH</span><br>STORE</h1>
         <p>Premium Fashion for Everyone</p>
@@ -2259,64 +2279,84 @@ HOME_HTML = '''<!DOCTYPE html>
 <script>
 (function(){
   var imgs=[
-    'https://images.unsplash.com/photo-1521572163474-6864f9cf17ab?w=1400&q=80&auto=format&fit=crop',
-    'https://images.unsplash.com/photo-1544022613-e87ca75a784a?w=1400&q=80&auto=format&fit=crop',
-    'https://images.unsplash.com/photo-1591047139829-d91aecb6caea?w=1400&q=80&auto=format&fit=crop',
-    'https://images.unsplash.com/photo-1624378439575-d8705ad7ae80?w=1400&q=80&auto=format&fit=crop',
-    'https://images.unsplash.com/photo-1583496661160-fb5218afa9a0?w=1400&q=80&auto=format&fit=crop',
-    'https://images.unsplash.com/photo-1596755094514-f87e34085b2c?w=1400&q=80&auto=format&fit=crop',
-    'https://images.unsplash.com/photo-1620799140408-edc6dcb6d633?w=1400&q=80&auto=format&fit=crop',
-    'https://images.unsplash.com/photo-1473966968600-fa801b869a1a?w=1400&q=80&auto=format&fit=crop',
-    'https://images.unsplash.com/photo-1551488831-00ddcb6c6bd3?w=1400&q=80&auto=format&fit=crop',
-    'https://images.unsplash.com/photo-1503342217505-b0a15ec3261c?w=1400&q=80&auto=format&fit=crop',
-    'https://images.unsplash.com/photo-1523381210434-271e8be1f52b?w=1400&q=80&auto=format&fit=crop',
-    'https://images.unsplash.com/photo-1516762689617-e1cffcef479d?w=1400&q=80&auto=format&fit=crop',
-    'https://images.unsplash.com/photo-1552902865-b72c031ac5ea?w=1400&q=80&auto=format&fit=crop',
-    'https://images.unsplash.com/photo-1503344423814-d5e0983a95a5?w=1400&q=80&auto=format&fit=crop',
-    'https://images.unsplash.com/photo-1558769132-cb1aea458c5e?w=1400&q=80&auto=format&fit=crop',
-    'https://images.unsplash.com/photo-1512436991641-6745cdb1723f?w=1400&q=80&auto=format&fit=crop',
-    'https://images.unsplash.com/photo-1525507119028-ed4c629a60a3?w=1400&q=80&auto=format&fit=crop',
-    'https://images.unsplash.com/photo-1434389677669-e08b4cac3105?w=1400&q=80&auto=format&fit=crop',
-    'https://images.unsplash.com/photo-1490481651871-ab68de25d43d?w=1400&q=80&auto=format&fit=crop',
-    'https://images.unsplash.com/photo-1469334031218-e382a71b716b?w=1400&q=80&auto=format&fit=crop',
+    'https://images.unsplash.com/photo-1521572163474-6864f9cf17ab?w=600&q=80&auto=format&fit=crop',
+    'https://images.unsplash.com/photo-1544022613-e87ca75a784a?w=600&q=80&auto=format&fit=crop',
+    'https://images.unsplash.com/photo-1591047139829-d91aecb6caea?w=600&q=80&auto=format&fit=crop',
+    'https://images.unsplash.com/photo-1624378439575-d8705ad7ae80?w=600&q=80&auto=format&fit=crop',
+    'https://images.unsplash.com/photo-1583496661160-fb5218afa9a0?w=600&q=80&auto=format&fit=crop',
+    'https://images.unsplash.com/photo-1596755094514-f87e34085b2c?w=600&q=80&auto=format&fit=crop',
+    'https://images.unsplash.com/photo-1620799140408-edc6dcb6d633?w=600&q=80&auto=format&fit=crop',
+    'https://images.unsplash.com/photo-1473966968600-fa801b869a1a?w=600&q=80&auto=format&fit=crop',
+    'https://images.unsplash.com/photo-1551488831-00ddcb6c6bd3?w=600&q=80&auto=format&fit=crop',
+    'https://images.unsplash.com/photo-1503342217505-b0a15ec3261c?w=600&q=80&auto=format&fit=crop',
+    'https://images.unsplash.com/photo-1523381210434-271e8be1f52b?w=600&q=80&auto=format&fit=crop',
+    'https://images.unsplash.com/photo-1516762689617-e1cffcef479d?w=600&q=80&auto=format&fit=crop',
+    'https://images.unsplash.com/photo-1552902865-b72c031ac5ea?w=600&q=80&auto=format&fit=crop',
+    'https://images.unsplash.com/photo-1503344423814-d5e0983a95a5?w=600&q=80&auto=format&fit=crop',
+    'https://images.unsplash.com/photo-1558769132-cb1aea458c5e?w=600&q=80&auto=format&fit=crop',
+    'https://images.unsplash.com/photo-1512436991641-6745cdb1723f?w=600&q=80&auto=format&fit=crop',
+    'https://images.unsplash.com/photo-1525507119028-ed4c629a60a3?w=600&q=80&auto=format&fit=crop',
+    'https://images.unsplash.com/photo-1434389677669-e08b4cac3105?w=600&q=80&auto=format&fit=crop',
+    'https://images.unsplash.com/photo-1490481651871-ab68de25d43d?w=600&q=80&auto=format&fit=crop',
+    'https://images.unsplash.com/photo-1469334031218-e382a71b716b?w=600&q=80&auto=format&fit=crop',
   ];
+
   function shuffle(a){var b=a.slice();for(var i=b.length-1;i>0;i--){var j=Math.floor(Math.random()*(i+1));var t=b[i];b[i]=b[j];b[j]=t;}return b;}
 
   var pool=shuffle(imgs);
-  var idx=0;
-  var layerA=document.getElementById('heroLayerA');
-  var layerB=document.getElementById('heroLayerB');
-  if(!layerA||!layerB) return;
+  var imgIdx=0;
+  var TILES=8; // 4 cols x 2 rows
+  var stage=document.getElementById('heroSlideshow');
+  if(!stage) return;
 
-  function next(){
-    idx=(idx+1)%pool.length;
-    if(idx===0) pool=shuffle(imgs);
+  // Build tiles — each tile has two image layers stacked
+  var tiles=[];
+  for(var i=0;i<TILES;i++){
+    var tile=document.createElement('div');
+    tile.className='hero-tile';
+    // Bottom layer (current image, always visible)
+    var bot=document.createElement('div');
+    bot.className='hero-tile-img visible';
+    bot.style.backgroundImage='url('+pool[imgIdx%pool.length]+')';
+    imgIdx++;
+    // Top layer (incoming image, starts below)
+    var top=document.createElement('div');
+    top.className='hero-tile-img';
+    top.style.backgroundImage='url('+pool[imgIdx%pool.length]+')';
+    imgIdx++;
+    tile.appendChild(bot);
+    tile.appendChild(top);
+    tiles.push({tile:tile, bot:bot, top:top});
+    stage.appendChild(tile);
   }
 
-  // Layer A starts visible on top, Layer B underneath
-  var topLayer=layerA, botLayer=layerB;
-  topLayer.style.backgroundImage='url('+pool[idx]+')';
-  topLayer.style.opacity='1';
-  botLayer.style.backgroundImage='url('+pool[(idx+1)%pool.length]+')';
-  botLayer.style.opacity='1';
+  // Cycle through tiles one at a time, sliding new image in from below
+  var tileIdx=0;
+  function updateNextTile(){
+    var t=tiles[tileIdx];
+    // Pre-load new image into top layer (off-screen below)
+    if(imgIdx>=pool.length){pool=shuffle(imgs);imgIdx=0;}
+    t.top.style.transition='none';
+    t.top.style.transform='translateY(100%)';
+    t.top.style.backgroundImage='url('+pool[imgIdx%pool.length]+')';
+    imgIdx++;
+    // Force reflow
+    t.top.offsetHeight;
+    // Slide top layer up into view
+    t.top.style.transition='transform 0.9s cubic-bezier(0.77,0,0.175,1)';
+    t.top.style.transform='translateY(0)';
+    // After slide completes, make top the new bottom
+    setTimeout(function(tile){
+      tile.bot.style.backgroundImage=tile.top.style.backgroundImage;
+      tile.top.style.transition='none';
+      tile.top.style.transform='translateY(100%)';
+    }, 950, t);
+    // Move to next tile
+    tileIdx=(tileIdx+1)%TILES;
+  }
 
-  setInterval(function(){
-    next();
-    // Load next image into the bottom layer
-    botLayer.style.backgroundImage='url('+pool[idx]+')';
-    // Fade the top layer out — bottom layer shows through
-    topLayer.style.opacity='0';
-    // After transition completes, swap roles
-    setTimeout(function(){
-      // Now bottom is visible, make it the new top
-      var tmp=topLayer; topLayer=botLayer; botLayer=tmp;
-      topLayer.style.zIndex='1'; botLayer.style.zIndex='0';
-      topLayer.style.opacity='1';
-      // Pre-load next image into bottom layer silently
-      next();
-      botLayer.style.backgroundImage='url('+pool[idx]+')';
-    }, 1000);
-  }, 3500);
+  // Update a tile every 500ms — so all 8 tiles cycle smoothly
+  setInterval(updateNextTile, 500);
 })();
 </script>
 
@@ -3193,9 +3233,12 @@ def store_order_confirmed(oid):
     c = conn.cursor()
     try:
         c.execute('SELECT id, items, total, status, created_at, payment_method FROM orders WHERE id=? AND user_email=?', (oid, session['user']))
+        r = c.fetchone()
+        payment_method = r[5] if r and r[5] else 'Card'
     except:
         c.execute('SELECT id, items, total, status, created_at FROM orders WHERE id=? AND user_email=?', (oid, session['user']))
-    r = c.fetchone()
+        r = c.fetchone()
+        payment_method = 'Card'
     conn.close()
     if not r:
         return redirect(url_for('store_orders'))
@@ -3205,47 +3248,66 @@ def store_order_confirmed(oid):
     if isinstance(items, str):
         try: items = _j.loads(items)
         except: items = []
-    order = {
-        'id': r[0], 'items': items, 'total': r[2],
-        'status': r[3], 'created_at': r[4],
-        'payment_method': r[5] if len(r) > 5 else 'Card'
-    }
-    return render_template_string(ORDER_CONFIRMED_HTML, order=order, session=session)
 
+    # Build items HTML in Python — no Jinja2 needed
+    items_html = ''
+    for item in items:
+        size_part = f"Size: {item.get('size','')}" if item.get('size') else ''
+        desc_part = item.get('desc','') or ''
+        meta = ' · '.join(filter(None,[size_part, desc_part]))
+        meta_html = f'<div class="item-meta">{meta}</div>' if meta else ''
+        price = item.get('price',0) * item.get('qty',1)
+        items_html += f'''<div class="item-row">
+          <div>
+            <div class="item-name">{item.get("name","?")} &times; {item.get("qty",1)}</div>
+            {meta_html}
+          </div>
+          <div class="item-price" data-usd="{price}">${price:.2f}</div>
+        </div>'''
 
-ORDER_CONFIRMED_HTML = '''<!DOCTYPE html>
+    pay_icon = {'Bank Transfer':'🏦','PayPal':'🅿️','USSD':'📱','Crypto':'₿','Cash on Delivery':'💵'}.get(payment_method,'💳')
+
+    html = f'''<!DOCTYPE html>
 <html>
 <head>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Order Confirmed — Elite Cloth Store</title>
-<style>''' + STORE_STYLE + '''
-.confirm-wrap { max-width:600px; margin:40px auto; padding:0 20px 60px; }
-.confirm-hero { text-align:center; padding:48px 24px 32px; background:white; border-radius:16px; border:1px solid #eee; margin-bottom:20px; box-shadow:0 4px 24px rgba(0,0,0,0.06); }
-.confirm-icon { font-size:72px; margin-bottom:16px; animation:bounce 0.6s ease; }
-@keyframes bounce { 0%{transform:scale(0.5);opacity:0;} 70%{transform:scale(1.1);} 100%{transform:scale(1);opacity:1;} }
-.confirm-title { font-family:"Playfair Display",serif; font-size:28px; font-weight:700; margin-bottom:8px; }
-.confirm-sub { color:#888; font-size:14px; margin-bottom:24px; }
-.confirm-badge { display:inline-flex; align-items:center; gap:8px; background:#f0fdf4; border:1.5px solid #bbf7d0; color:#166534; padding:10px 20px; border-radius:30px; font-size:13px; font-weight:600; margin-bottom:12px; }
-.order-card { background:white; border:1px solid #eee; border-radius:12px; overflow:hidden; margin-bottom:16px; box-shadow:0 2px 12px rgba(0,0,0,0.04); }
-.order-card-header { background:var(--black); color:white; padding:14px 20px; display:flex; justify-content:space-between; align-items:center; }
-.order-card-header .oid { font-family:"Playfair Display",serif; font-size:16px; color:var(--gold); }
-.order-card-body { padding:20px; }
-.item-row { display:flex; justify-content:space-between; align-items:flex-start; padding:10px 0; border-bottom:1px solid #f5f5f5; }
-.item-row:last-child { border-bottom:none; }
-.item-name { font-size:14px; font-weight:600; }
-.item-meta { font-size:12px; color:#888; margin-top:2px; }
-.item-price { font-size:14px; font-weight:700; color:var(--gold); white-space:nowrap; margin-left:12px; }
-.order-total { display:flex; justify-content:space-between; font-size:15px; font-weight:700; padding:14px 20px; background:#fafafa; border-top:1px solid #eee; }
-.steps-row { display:flex; gap:8px; margin-bottom:20px; }
-.step-item { flex:1; background:white; border:1px solid #eee; border-radius:10px; padding:14px 10px; text-align:center; }
-.step-item .step-icon { font-size:24px; margin-bottom:6px; }
-.step-item .step-lbl { font-size:11px; font-weight:600; color:#444; }
-.step-item .step-desc { font-size:10px; color:#888; margin-top:2px; }
-.btn-row { display:flex; gap:10px; margin-top:20px; }
-.btn-primary-confirm { flex:1; padding:14px; background:var(--black); color:white; border:none; border-radius:8px; font-family:"DM Sans",sans-serif; font-size:14px; font-weight:700; cursor:pointer; text-align:center; text-decoration:none; display:flex; align-items:center; justify-content:center; }
-.btn-secondary-confirm { flex:1; padding:14px; background:white; color:var(--black); border:1.5px solid #ddd; border-radius:8px; font-family:"DM Sans",sans-serif; font-size:14px; font-weight:600; cursor:pointer; text-align:center; text-decoration:none; display:flex; align-items:center; justify-content:center; }
-.payment-chip { display:inline-flex; align-items:center; gap:6px; background:#f5f5f0; border-radius:20px; padding:6px 14px; font-size:12px; font-weight:600; color:#444; }
-@media(max-width:520px){ .steps-row{flex-wrap:wrap;} .step-item{min-width:calc(50% - 4px);} .btn-row{flex-direction:column;} }
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@700&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+*{{margin:0;padding:0;box-sizing:border-box;}}
+body{{font-family:"DM Sans",sans-serif;background:#f5f5f0;color:#0a0a0a;min-height:100vh;}}
+nav{{background:#0a0a0a;padding:0 40px;display:flex;align-items:center;justify-content:space-between;height:70px;}}
+.nav-logo{{font-family:"Playfair Display",serif;font-size:22px;color:#c9a84c;letter-spacing:2px;text-decoration:none;}}
+.nav-links{{display:flex;gap:28px;}}
+.nav-links a{{color:#ccc;font-size:14px;text-decoration:none;}}
+.cart-btn{{background:#c9a84c;color:#0a0a0a;padding:8px 20px;border-radius:4px;font-weight:700;font-size:13px;text-decoration:none;}}
+.wrap{{max-width:600px;margin:40px auto;padding:0 20px 60px;}}
+.hero-card{{text-align:center;padding:48px 24px 32px;background:white;border-radius:16px;border:1px solid #eee;margin-bottom:20px;box-shadow:0 4px 24px rgba(0,0,0,0.06);}}
+.big-icon{{font-size:72px;margin-bottom:16px;display:block;animation:bounce 0.6s ease;}}
+@keyframes bounce{{0%{{transform:scale(0.5);opacity:0;}}70%{{transform:scale(1.1);}}100%{{transform:scale(1);opacity:1;}}}}
+.title{{font-family:"Playfair Display",serif;font-size:28px;font-weight:700;margin-bottom:8px;}}
+.sub{{color:#888;font-size:14px;margin-bottom:24px;}}
+.badge{{display:inline-flex;align-items:center;gap:8px;background:#f0fdf4;border:1.5px solid #bbf7d0;color:#166534;padding:10px 20px;border-radius:30px;font-size:13px;font-weight:600;margin-bottom:12px;}}
+.chip{{display:inline-flex;align-items:center;gap:6px;background:#f5f5f0;border-radius:20px;padding:6px 14px;font-size:12px;font-weight:600;color:#444;margin-top:10px;}}
+.steps{{display:flex;gap:8px;margin-bottom:20px;}}
+.step{{flex:1;background:white;border:1px solid #eee;border-radius:10px;padding:14px 10px;text-align:center;}}
+.step-icon{{font-size:24px;margin-bottom:6px;}}
+.step-lbl{{font-size:11px;font-weight:600;color:#444;}}
+.step-desc{{font-size:10px;color:#888;margin-top:2px;}}
+.order-card{{background:white;border:1px solid #eee;border-radius:12px;overflow:hidden;margin-bottom:16px;box-shadow:0 2px 12px rgba(0,0,0,0.04);}}
+.card-hdr{{background:#0a0a0a;color:white;padding:14px 20px;display:flex;justify-content:space-between;align-items:center;}}
+.oid{{font-family:"Playfair Display",serif;font-size:16px;color:#c9a84c;}}
+.card-body{{padding:20px;}}
+.item-row{{display:flex;justify-content:space-between;align-items:flex-start;padding:10px 0;border-bottom:1px solid #f5f5f5;}}
+.item-row:last-child{{border-bottom:none;}}
+.item-name{{font-size:14px;font-weight:600;}}
+.item-meta{{font-size:12px;color:#888;margin-top:2px;}}
+.item-price{{font-size:14px;font-weight:700;color:#c9a84c;white-space:nowrap;margin-left:12px;}}
+.total-row{{display:flex;justify-content:space-between;font-size:15px;font-weight:700;padding:14px 20px;background:#fafafa;border-top:1px solid #eee;}}
+.btn-row{{display:flex;gap:10px;margin-top:20px;}}
+.btn-primary{{flex:1;padding:14px;background:#0a0a0a;color:white;border:none;border-radius:8px;font-family:"DM Sans",sans-serif;font-size:14px;font-weight:700;cursor:pointer;text-align:center;text-decoration:none;display:flex;align-items:center;justify-content:center;}}
+.btn-secondary{{flex:1;padding:14px;background:white;color:#0a0a0a;border:1.5px solid #ddd;border-radius:8px;font-family:"DM Sans",sans-serif;font-size:14px;font-weight:600;cursor:pointer;text-align:center;text-decoration:none;display:flex;align-items:center;justify-content:center;}}
+@media(max-width:520px){{.steps{{flex-wrap:wrap;}}.step{{min-width:calc(50% - 4px);}}.btn-row{{flex-direction:column;}}.nav-links{{display:none;}}}}
 </style>
 </head>
 <body>
@@ -3253,108 +3315,63 @@ ORDER_CONFIRMED_HTML = '''<!DOCTYPE html>
   <a href="/store" class="nav-logo">ELITE CLOTH</a>
   <div class="nav-links">
     <a href="/store">Home</a>
-    <a href="/store/orders" class="active">My Orders</a>
+    <a href="/store/orders">My Orders</a>
   </div>
   <a href="/store" class="cart-btn">🛍️ Shop</a>
 </nav>
-
-<div class="confirm-wrap">
-  <div class="confirm-hero">
-    <div class="confirm-icon">🎉</div>
-    <div class="confirm-title">Order Confirmed!</div>
-    <div class="confirm-sub">Thank you for shopping with Elite Cloth Store</div>
-    <div class="confirm-badge">✅ Order #{{ order.id }} has been placed successfully</div>
-    <div style="margin-top:10px;">
-      <span class="payment-chip">
-        {% if order.payment_method == 'Bank Transfer' %}🏦
-        {% elif order.payment_method == 'PayPal' %}🅿️
-        {% elif order.payment_method == 'USSD' %}📱
-        {% elif order.payment_method == 'Crypto' %}₿
-        {% elif order.payment_method == 'Cash on Delivery' %}💵
-        {% else %}💳{% endif %}
-        Paid via {{ order.payment_method or 'Card' }}
-      </span>
-    </div>
+<div class="wrap">
+  <div class="hero-card">
+    <span class="big-icon">🎉</span>
+    <div class="title">Order Confirmed!</div>
+    <div class="sub">Thank you for shopping with Elite Cloth Store</div>
+    <div class="badge">✅ Order #{r[0]} has been placed successfully</div>
+    <div><span class="chip">{pay_icon} Paid via {payment_method}</span></div>
   </div>
-
-  <!-- What happens next -->
-  <div class="steps-row">
-    <div class="step-item">
-      <div class="step-icon">📋</div>
-      <div class="step-lbl">Confirmed</div>
-      <div class="step-desc">Order received</div>
-    </div>
-    <div class="step-item">
-      <div class="step-icon">📦</div>
-      <div class="step-lbl">Packing</div>
-      <div class="step-desc">Being prepared</div>
-    </div>
-    <div class="step-item">
-      <div class="step-icon">🚚</div>
-      <div class="step-lbl">Shipped</div>
-      <div class="step-desc">On the way</div>
-    </div>
-    <div class="step-item">
-      <div class="step-icon">🎁</div>
-      <div class="step-lbl">Delivered</div>
-      <div class="step-desc">Enjoy!</div>
-    </div>
+  <div class="steps">
+    <div class="step"><div class="step-icon">📋</div><div class="step-lbl">Confirmed</div><div class="step-desc">Order received</div></div>
+    <div class="step"><div class="step-icon">📦</div><div class="step-lbl">Packing</div><div class="step-desc">Being prepared</div></div>
+    <div class="step"><div class="step-icon">🚚</div><div class="step-lbl">Shipped</div><div class="step-desc">On the way</div></div>
+    <div class="step"><div class="step-icon">🎁</div><div class="step-lbl">Delivered</div><div class="step-desc">Enjoy!</div></div>
   </div>
-
-  <!-- Order summary -->
   <div class="order-card">
-    <div class="order-card-header">
-      <span class="oid">Order #{{ order.id }}</span>
-      <span style="font-size:12px;color:#aaa;">{{ order.created_at }}</span>
+    <div class="card-hdr">
+      <span class="oid">Order #{r[0]}</span>
+      <span style="font-size:12px;color:#aaa;">{r[4]}</span>
     </div>
-    <div class="order-card-body">
-      {% for item in order.items %}
-      <div class="item-row">
-        <div>
-          <div class="item-name">{{ item.name }} × {{ item.qty }}</div>
-          <div class="item-meta">
-            {% if item.size %}Size: {{ item.size }}{% endif %}
-            {% if item.size and item.desc %} · {% endif %}
-            {% if item.desc %}{{ item.desc }}{% endif %}
-          </div>
-        </div>
-        <div class="item-price" data-usd="{{ item.price * item.qty }}">${{ "%.2f"|format(item.price * item.qty) }}</div>
-      </div>
-      {% endfor %}
-    </div>
-    <div class="order-total">
+    <div class="card-body">{items_html}</div>
+    <div class="total-row">
       <span>Total</span>
-      <span data-usd="{{ order.total }}" style="color:var(--gold);">${{ "%.2f"|format(order.total) }}</span>
+      <span data-usd="{r[2]}" style="color:#c9a84c;">${r[2]:.2f}</span>
     </div>
   </div>
-
   <div class="btn-row">
-    <a href="/store/orders/{{ order.id }}/track" class="btn-primary-confirm">📍 Track Order</a>
-    <a href="/store" class="btn-secondary-confirm">🛍️ Continue Shopping</a>
+    <a href="/store/orders/{r[0]}/track" class="btn-primary">📍 Track Order</a>
+    <a href="/store" class="btn-secondary">🛍️ Continue Shopping</a>
   </div>
 </div>
-
 <script>
-// Apply correct currency
-(function() {
-  const RATES = {USD:1,NGN:1600,GBP:0.79,EUR:0.92,GHS:15.5};
-  const SYMBOLS = {USD:'$',NGN:'₦',GBP:'£',EUR:'€',GHS:'₵'};
-  const saved = JSON.parse(localStorage.getItem('elite_settings') || '{}');
-  const cur = saved.currency || 'USD';
-  const rate = RATES[cur] || 1;
-  const sym = SYMBOLS[cur] || '$';
-  function convert() {
-    document.querySelectorAll('[data-usd]').forEach(function(el) {
-      const usd = parseFloat(el.getAttribute('data-usd'));
-      const val = usd * rate;
-      el.textContent = rate >= 100 ? sym + val.toLocaleString(undefined,{maximumFractionDigits:0}) : sym + val.toFixed(2);
-    });
-  }
-  document.addEventListener('DOMContentLoaded', convert);
-  if (document.readyState !== 'loading') convert();
-})();
+(function() {{
+  var RATES = {{USD:1,NGN:1600,GBP:0.79,EUR:0.92,GHS:15.5}};
+  var SYMBOLS = {{USD:"$",NGN:"₦",GBP:"£",EUR:"€",GHS:"₵"}};
+  var saved = JSON.parse(localStorage.getItem("elite_settings") || "{{}}");
+  var cur = saved.currency || "USD";
+  var rate = RATES[cur] || 1;
+  var sym = SYMBOLS[cur] || "$";
+  function convert() {{
+    document.querySelectorAll("[data-usd]").forEach(function(el) {{
+      var usd = parseFloat(el.getAttribute("data-usd"));
+      var val = usd * rate;
+      el.textContent = rate >= 100 ? sym + val.toLocaleString(undefined,{{maximumFractionDigits:0}}) : sym + val.toFixed(2);
+    }});
+  }}
+  document.addEventListener("DOMContentLoaded", convert);
+  if (document.readyState !== "loading") convert();
+}})();
 </script>
 </body></html>'''
+    return html
+
+
 
 
 @app.route('/store/orders/<int:oid>/track')

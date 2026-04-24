@@ -4600,20 +4600,39 @@ def store_checkout():
     c = conn.cursor()
     try:
         if DATABASE_URL:
-            c.execute('ALTER TABLE orders ADD COLUMN IF NOT EXISTS payment_method TEXT DEFAULT \'\'')
+            c.execute("ALTER TABLE orders ADD COLUMN IF NOT EXISTS payment_method TEXT DEFAULT ''")
         else:
             c.execute('ALTER TABLE orders ADD COLUMN payment_method TEXT DEFAULT ""')
         conn.commit()
     except: pass
     try:
         if DATABASE_URL:
-            c.execute('ALTER TABLE orders ADD COLUMN IF NOT EXISTS payment_detail TEXT DEFAULT \'\'')
+            c.execute("ALTER TABLE orders ADD COLUMN IF NOT EXISTS payment_detail TEXT DEFAULT ''")
         else:
             c.execute('ALTER TABLE orders ADD COLUMN payment_detail TEXT DEFAULT ""')
         conn.commit()
     except: pass
-    c.execute('INSERT INTO orders (user_email, items, total, status, payment_method, payment_detail, created_at) VALUES (?,?,?,?,?,?,?)',
-              (session['user'], data['items'], data['total'], 'confirmed', payment_method, payment_detail, datetime.now().strftime('%Y-%m-%d %H:%M')))
+    try:
+        if DATABASE_URL:
+            # PostgreSQL — use %s placeholders and RETURNING to get new order ID
+            c.execute("INSERT INTO orders (user_email, items, total, status, payment_method, payment_detail, created_at) VALUES (%s,%s,%s,%s,%s,%s,%s) RETURNING id",
+                      (session['user'], data['items'], data['total'], 'confirmed', payment_method, payment_detail, datetime.now().strftime('%Y-%m-%d %H:%M')))
+            row = c.fetchone()
+            new_order_id = row[0] if row else None
+            conn.commit()
+        else:
+            c.execute('INSERT INTO orders (user_email, items, total, status, payment_method, payment_detail, created_at) VALUES (?,?,?,?,?,?,?)',
+                      (session['user'], data['items'], data['total'], 'confirmed', payment_method, payment_detail, datetime.now().strftime('%Y-%m-%d %H:%M')))
+            conn.commit()
+            new_order_id = c._cur.lastrowid if hasattr(c, '_cur') else None
+            if not new_order_id:
+                c.execute('SELECT id FROM orders WHERE user_email=? ORDER BY id DESC LIMIT 1', (session['user'],))
+                oid_row = c.fetchone()
+                new_order_id = oid_row[0] if oid_row else None
+    except Exception as e:
+        print(f'Order insert error: {e}')
+        conn.close()
+        return jsonify({'success': False, 'message': 'Failed to save order. Please try again.'})
     # Auto-reduce stock for each item ordered
     try:
         import json as _js
@@ -4627,24 +4646,20 @@ def store_checkout():
                 item_size = item.get('size', '')
                 if item_size:
                     try:
-                        c.execute('UPDATE product_size_stock SET stock = MAX(0, stock - ?) WHERE product_id=? AND size=?', (qty, item_id, item_size))
+                        c.execute('UPDATE product_size_stock SET stock = CASE WHEN stock - ? < 0 THEN 0 ELSE stock - ? END WHERE product_id=? AND size=?', (qty, qty, item_id, item_size))
                     except: pass
-                    # Resync products.stock to SUM of all sizes (only for size-based items)
-                    c.execute('SELECT SUM(stock) FROM product_size_stock WHERE product_id=?', (item_id,))
-                    size_total = c.fetchone()[0]
-                    if size_total is not None:
-                        c.execute('UPDATE products SET stock=? WHERE id=?', (size_total, item_id))
+                    try:
+                        c.execute('SELECT SUM(stock) FROM product_size_stock WHERE product_id=?', (item_id,))
+                        size_total = c.fetchone()[0]
+                        if size_total is not None:
+                            c.execute('UPDATE products SET stock=? WHERE id=?', (size_total, item_id))
+                    except: pass
                 else:
-                    # No size — deduct directly from products.stock only
-                    c.execute('UPDATE products SET stock = MAX(0, stock - ?) WHERE id = ?', (qty, item_id))
+                    try:
+                        c.execute('UPDATE products SET stock = CASE WHEN stock - ? < 0 THEN 0 ELSE stock - ? END WHERE id = ?', (qty, qty, item_id))
+                    except: pass
     except Exception as e:
         print(f'Stock reduction error: {e}')
-    # Get the new order ID before closing connection
-    try:
-        c.execute('SELECT id FROM orders WHERE user_email=? ORDER BY id DESC LIMIT 1', (session['user'],))
-        oid_row = c.fetchone()
-        new_order_id = oid_row[0] if oid_row else None
-    except: new_order_id = None
     conn.commit()
     conn.close()
     return jsonify({'success': True, 'order_id': new_order_id})

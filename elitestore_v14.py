@@ -1805,13 +1805,27 @@ document.addEventListener('DOMContentLoaded', () => {
         cart = JSON.parse(localStorage.getItem(_cartKey) || '[]');
         saveCart();
     } else if (authEvent === 'logout') {
-        // On logout: wipe every stored cart so next user starts fresh
-        const keysToRemove = [];
-        for (let i = 0; i < localStorage.length; i++) {
-            const k = localStorage.key(i);
-            if (k && k.startsWith('elite_cart_')) keysToRemove.push(k);
+        const savedSettings = JSON.parse(localStorage.getItem('elite_settings') || '{}');
+        const saveCartOnLogout = savedSettings.saveCart !== false; // default true
+        if (saveCartOnLogout) {
+            // Keep this user's cart in localStorage under their key — restore on next login
+            saveCart();
+            // Only wipe OTHER users' carts
+            const keysToRemove = [];
+            for (let i = 0; i < localStorage.length; i++) {
+                const k = localStorage.key(i);
+                if (k && k.startsWith('elite_cart_') && k !== _cartKey) keysToRemove.push(k);
+            }
+            keysToRemove.forEach(k => localStorage.removeItem(k));
+        } else {
+            // Setting is off — wipe cart completely
+            const keysToRemove = [];
+            for (let i = 0; i < localStorage.length; i++) {
+                const k = localStorage.key(i);
+                if (k && k.startsWith('elite_cart_')) keysToRemove.push(k);
+            }
+            keysToRemove.forEach(k => localStorage.removeItem(k));
         }
-        keysToRemove.forEach(k => localStorage.removeItem(k));
         cart = [];
         saveCart();
     }
@@ -3231,13 +3245,17 @@ def store_order_confirmed(oid):
         return redirect(url_for('login'))
     conn = sqlite3.connect(STORE_DB)
     c = conn.cursor()
+    ph = '%s' if DATABASE_URL else '?'
     try:
-        c.execute('SELECT id, items, total, status, created_at, payment_method FROM orders WHERE id=? AND user_email=?', (oid, session['user']))
+        c.execute(f'SELECT id, items, total, status, created_at, payment_method FROM orders WHERE id={ph} AND user_email={ph}', (oid, session['user']))
         r = c.fetchone()
         payment_method = r[5] if r and r[5] else 'Card'
     except:
-        c.execute('SELECT id, items, total, status, created_at FROM orders WHERE id=? AND user_email=?', (oid, session['user']))
-        r = c.fetchone()
+        try:
+            c.execute(f'SELECT id, items, total, status, created_at FROM orders WHERE id={ph} AND user_email={ph}', (oid, session['user']))
+            r = c.fetchone()
+        except:
+            r = None
         payment_method = 'Card'
     conn.close()
     if not r:
@@ -4639,6 +4657,7 @@ def store_checkout():
         items_list = _js.loads(data['items'])
         if isinstance(items_list, str):
             items_list = _js.loads(items_list)
+        ph = '%s' if DATABASE_URL else '?'
         for item in items_list:
             item_id = item.get('id')
             qty = item.get('qty', 1)
@@ -4646,17 +4665,17 @@ def store_checkout():
                 item_size = item.get('size', '')
                 if item_size:
                     try:
-                        c.execute('UPDATE product_size_stock SET stock = CASE WHEN stock - ? < 0 THEN 0 ELSE stock - ? END WHERE product_id=? AND size=?', (qty, qty, item_id, item_size))
+                        c.execute(f'UPDATE product_size_stock SET stock = CASE WHEN stock - {ph} < 0 THEN 0 ELSE stock - {ph} END WHERE product_id={ph} AND size={ph}', (qty, qty, item_id, item_size))
                     except: pass
                     try:
-                        c.execute('SELECT SUM(stock) FROM product_size_stock WHERE product_id=?', (item_id,))
+                        c.execute(f'SELECT SUM(stock) FROM product_size_stock WHERE product_id={ph}', (item_id,))
                         size_total = c.fetchone()[0]
                         if size_total is not None:
-                            c.execute('UPDATE products SET stock=? WHERE id=?', (size_total, item_id))
+                            c.execute(f'UPDATE products SET stock={ph} WHERE id={ph}', (size_total, item_id))
                     except: pass
                 else:
                     try:
-                        c.execute('UPDATE products SET stock = CASE WHEN stock - ? < 0 THEN 0 ELSE stock - ? END WHERE id = ?', (qty, qty, item_id))
+                        c.execute(f'UPDATE products SET stock = CASE WHEN stock - {ph} < 0 THEN 0 ELSE stock - {ph} END WHERE id = {ph}', (qty, qty, item_id))
                     except: pass
     except Exception as e:
         print(f'Stock reduction error: {e}')

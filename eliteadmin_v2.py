@@ -250,7 +250,6 @@ button{font-family:'Inter',sans-serif;cursor:pointer;}
 .live-badge{display:flex;align-items:center;gap:8px;background:rgba(46,213,115,0.1);border:1px solid rgba(46,213,115,0.25);padding:6px 14px;border-radius:20px;font-size:12px;color:var(--green);font-weight:600;}
 .live-dot{width:7px;height:7px;border-radius:50%;background:var(--green);animation:pulse 1.5s infinite;}
 @keyframes pulse{0%,100%{opacity:1;}50%{opacity:0.4;}}
-@keyframes fadeIn{from{opacity:0;transform:translateY(-4px);}to{opacity:1;transform:translateY(0);}}
 .stats-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-bottom:32px;}
 .stat-card{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:20px 22px;position:relative;overflow:hidden;}
 .stat-card::before{content:'';position:absolute;top:0;right:0;width:60px;height:60px;border-radius:0 0 0 60px;opacity:0.15;}
@@ -316,66 +315,6 @@ select.form-input{cursor:pointer;}
 .tab{padding:12px 22px;font-size:13px;font-weight:600;color:var(--gray);cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px;transition:all 0.15s;}
 .tab.active{color:var(--gold);border-bottom-color:var(--gold);}
 @media(max-width:900px){.stats-grid{grid-template-columns:1fr 1fr;}}
-@media(max-width:768px){
-  /* ── Login page ── */
-  .login-wrap{padding:0;align-items:stretch;}
-  .login-card{width:100%;border-radius:0;padding:40px 24px;min-height:100vh;display:flex;flex-direction:column;justify-content:center;}
-
-  /* ── Sidebar: hide on mobile, show as slide-in drawer ── */
-  .sidebar{transform:translateX(-100%);transition:transform 0.25s ease,width 0.25s ease;width:240px!important;z-index:300;}
-  .sidebar.mobile-open{transform:translateX(0);}
-  .sidebar.collapsed{transform:translateX(-100%);}
-  .sidebar-overlay{display:none;position:fixed;inset:0;background:rgba(0,0,0,0.6);z-index:299;}
-  .sidebar-overlay.open{display:block;}
-
-  /* ── Main content: full width on mobile ── */
-  .main{margin-left:0!important;padding:60px 16px 16px 16px;}
-  .layout.collapsed .main{margin-left:0!important;}
-
-  /* ── Toggle button: top-left hamburger ── */
-  .toggle-btn{left:12px!important;top:12px;width:38px;height:38px;font-size:16px;}
-
-  /* ── Bell button ── */
-  .admin-bell-btn{top:12px;right:12px;}
-
-  /* ── Notification panel: full width ── */
-  .admin-notif-panel{width:calc(100vw - 24px);right:12px;top:60px;}
-
-  /* ── Page header ── */
-  .page-header{margin-bottom:16px;flex-wrap:wrap;gap:10px;}
-  .page-title{font-size:20px;}
-
-  /* ── Stats grid: 2 cols on mobile ── */
-  .stats-grid{grid-template-columns:1fr 1fr;gap:10px;margin-bottom:16px;}
-  .stat-card{padding:14px;}
-  .stat-value{font-size:20px;}
-
-  /* ── Tables: horizontal scroll ── */
-  .card{overflow-x:auto;}
-  table{min-width:500px;}
-  th,td{padding:10px 12px;font-size:12px;}
-
-  /* ── Search bar: stack vertically ── */
-  .card form[style*="flex"]{flex-wrap:wrap;}
-  .search-input{width:100%!important;}
-
-  /* ── Modals: full screen on mobile ── */
-  .modal{width:100%!important;max-width:100vw!important;border-radius:16px 16px 0 0;margin:auto 0 0 0;max-height:92vh;}
-  .modal-overlay{align-items:flex-end;padding:0;}
-
-  /* ── Form rows: single column ── */
-  .form-row{grid-template-columns:1fr;}
-
-  /* ── Charts: full width ── */
-  div[style*="grid-template-columns:1fr 1fr"]{grid-template-columns:1fr!important;}
-}
-@media(max-width:480px){
-  .stats-grid{grid-template-columns:1fr 1fr;}
-  .stat-value{font-size:18px;}
-  .page-title{font-size:18px;}
-  .main{padding:60px 12px 12px 12px;}
-  .form-input{font-size:16px;}
-}
 """
 
 # ─────────────────────────────────────────
@@ -384,13 +323,13 @@ select.form-input{cursor:pointer;}
 def sidebar(active='dashboard'):
     cur = session.get('currency', 'USD')
     items = [
-        ('dashboard',  '📊', 'Dashboard',  '/admin-panel'),
-        ('products',   '🛍️', 'Products',   '/admin-panel/products'),
-        ('orders',     '📦', 'Orders',     '/admin-panel/orders'),
+        ('dashboard', '📊', 'Dashboard', '/admin-panel'),
+        ('products',  '🛍️', 'Products',  '/admin-panel/products'),
+        ('orders',    '📦', 'Orders',    '/admin-panel/orders'),
         ('users',      '👥', 'Users',      '/admin-panel/users'),
         ('analytics',  '📈', 'Analytics',  '/admin-panel/analytics'),
         ('reviews',    '⭐', 'Reviews',    '/admin-panel/reviews'),
-        ('records',    '🗂️', 'Records',    '/admin-panel/records'),
+        ('records',   '🗂️', 'Records',   '/admin-panel/records'),
     ]
     nav = ''
     for k,icon,label,url in items:
@@ -428,17 +367,9 @@ def sidebar(active='dashboard'):
 def page(content, active='dashboard', title='Admin'):
     flashes = ''.join(f'<div class="flash {cat}">{msg}</div>' for cat,msg in (session.pop('_flashes', None) or []))
     return f'''<!DOCTYPE html><html><head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,shrink-to-fit=no">
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{title} — Elite Admin</title>
 <style>{BASE_STYLE}</style>
-<script>
-// Force viewport to reset to fit-screen on every page load
-(function(){{
-  var vp = document.querySelector('meta[name=viewport]');
-  if(vp) vp.content = 'width=device-width,initial-scale=1,shrink-to-fit=no';
-}})();
-</script>
 </head><body>
 <button class="toggle-btn" id="sidebarToggle" onclick="toggleSidebar()" title="Toggle Sidebar">❮</button>
 <button class="admin-bell-btn" id="adminBellBtn" onclick="toggleAdminNotifs()" title="Notifications">
@@ -508,7 +439,6 @@ document.addEventListener('click',function(e){{
 }});
 </script>
 <div class="layout" id="adminLayout">
-<div class="sidebar-overlay" id="sidebarOverlay" onclick="closeMobileSidebar()"></div>
 {sidebar(active)}
 <div class="main" id="adminMain">
 {flashes}
@@ -536,17 +466,15 @@ document.addEventListener('click',function(e){{
 <script>
 function openModal(id){{document.getElementById(id).classList.add('open');document.body.style.overflow='hidden';}}
 function closeModal(id){{document.getElementById(id).classList.remove('open');document.body.style.overflow='';}}
-function showToast(msg){{var t=document.createElement('div');t.style.cssText='position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:#e8b84b;color:#000;padding:12px 28px;border-radius:40px;font-size:13px;font-weight:700;z-index:9999;';t.textContent=msg;document.body.appendChild(t);setTimeout(()=>t.remove(),3000);}}
-var _rsPid=null,_rsSize=null;
+function showToast(msg){{var t=document.createElement('div');t.style.cssText='position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:#e8b84b;color:#000;padding:12px 28px;border-radius:40px;font-size:13px;font-weight:700;z-index:9999;';t.textContent=msg;document.body.appendChild(t);setTimeout(function(){{t.remove();}},3000);}}
+var _rsPid=null;
 var ALL_SIZES=['XS','S','M','L','XL','XXL'];
-// Tracks selected sizes and their qty inputs: {{sz: inputEl}}
 var _rsSelected={{}};
 
 function _renderSizeButtons(sizes){{
   var container=document.getElementById('rsSizeButtons');
   var inputsContainer=document.getElementById('rsSizeInputs');
-  container.innerHTML='';
-  inputsContainer.innerHTML='';
+  container.innerHTML='';inputsContainer.innerHTML='';
   _rsSelected={{}};
   document.getElementById('rsSubmitBtn').disabled=true;
   ALL_SIZES.forEach(function(sz){{
@@ -559,35 +487,26 @@ function _renderSizeButtons(sizes){{
       +'<span style="font-size:10px;color:'+(stk===0?'var(--red)':(stk>=15?'var(--green)':'var(--gold)'))+';font-weight:700;">'+(stk===0?'0 ⚠':stk)+' left</span>';
     btn.onclick=function(){{
       if(_rsSelected[sz]){{
-        // Deselect
         delete _rsSelected[sz];
-        btn.style.background='';btn.style.borderColor='';btn.style.color='';
+        btn.style.background='';btn.style.borderColor='';
         var row=document.getElementById('rsrow-'+sz);
         if(row)row.remove();
       }}else{{
-        // Select — add qty input row
         _rsSelected[sz]=true;
-        btn.style.background='rgba(232,184,75,0.2)';
-        btn.style.borderColor='var(--gold)';
+        btn.style.background='rgba(232,184,75,0.2)';btn.style.borderColor='var(--gold)';
         var row=document.createElement('div');
         row.id='rsrow-'+sz;
         row.style.cssText='display:flex;align-items:center;gap:12px;padding:10px 14px;background:rgba(232,184,75,0.06);border:1px solid rgba(232,184,75,0.2);border-radius:8px;margin-bottom:8px;';
-        var lbl=document.createElement('span');
-        lbl.style.cssText='font-size:13px;font-weight:700;color:var(--gold);min-width:36px;';
-        lbl.textContent=sz;
-        var curSpan=document.createElement('span');
-        curSpan.style.cssText='font-size:11px;color:var(--gray);flex:1;';
-        curSpan.textContent='Currently: '+stk;
+        var lbl=document.createElement('span');lbl.style.cssText='font-size:13px;font-weight:700;color:var(--gold);min-width:36px;';lbl.textContent=sz;
+        var cur=document.createElement('span');cur.style.cssText='font-size:11px;color:var(--gray);flex:1;';cur.textContent='Currently: '+stk;
         var inp=document.createElement('input');
-        inp.type='number';inp.min='1';inp.value='10';inp.placeholder='qty';
-        inp.id='rsinp-'+sz;
+        inp.type='number';inp.min='1';inp.value='10';inp.id='rsinp-'+sz;
         inp.style.cssText='width:80px;padding:6px 10px;background:var(--bg);border:1px solid var(--border);border-radius:6px;color:var(--white);font-size:13px;outline:none;text-align:center;';
         inp.addEventListener('focus',function(){{inp.style.borderColor='var(--gold)';}});
         inp.addEventListener('blur',function(){{inp.style.borderColor='var(--border)';}});
         inp.addEventListener('input',function(){{_updateSubmitBtn();}});
-        row.appendChild(lbl);row.appendChild(curSpan);row.appendChild(inp);
-        inputsContainer.appendChild(row);
-        inp.focus();
+        row.appendChild(lbl);row.appendChild(cur);row.appendChild(inp);
+        inputsContainer.appendChild(row);inp.focus();
       }}
       _updateSubmitBtn();
     }};
@@ -596,30 +515,26 @@ function _renderSizeButtons(sizes){{
 }}
 
 function _updateSubmitBtn(){{
-  var anySelected=Object.keys(_rsSelected).length>0;
   var anyQty=false;
   Object.keys(_rsSelected).forEach(function(sz){{
     var inp=document.getElementById('rsinp-'+sz);
     if(inp&&parseInt(inp.value)>0)anyQty=true;
   }});
-  document.getElementById('rsSubmitBtn').disabled=!(anySelected&&anyQty);
+  document.getElementById('rsSubmitBtn').disabled=!(Object.keys(_rsSelected).length>0&&anyQty);
 }}
 
 function openRestockDirect(pid,name,size,stock){{
-  _rsPid=pid;_rsSize=size;
+  _rsPid=pid;
   document.getElementById('rsProdName').textContent=name;
-  // Fetch sizes then auto-select the given size
   fetch('/admin-panel/products/'+pid+'/size-stocks')
     .then(function(r){{return r.json();}})
     .then(function(d){{
-      var sizes=d.sizes||{{}};
-      _renderSizeButtons(sizes);
-      // Auto-click the target size button
+      _renderSizeButtons(d.sizes||{{}});
       var btn=document.getElementById('rsbtn-'+size);
       if(btn)btn.click();
     }}).catch(function(){{
-      var sizes={{}};ALL_SIZES.forEach(function(s){{sizes[s]=0;}});
-      _renderSizeButtons(sizes);
+      var s={{}};ALL_SIZES.forEach(function(sz){{s[sz]=0;}});
+      _renderSizeButtons(s);
       var btn=document.getElementById('rsbtn-'+size);
       if(btn)btn.click();
     }});
@@ -627,24 +542,19 @@ function openRestockDirect(pid,name,size,stock){{
 }}
 
 function openRestockModal(pid,name,size,stock){{
-  _rsPid=pid;_rsSize=null;
+  _rsPid=pid;
   document.getElementById('rsProdName').textContent=name;
   fetch('/admin-panel/products/'+pid+'/size-stocks')
     .then(function(r){{return r.json();}})
-    .then(function(d){{
-      _renderSizeButtons(d.sizes||{{}});
-    }}).catch(function(){{
-      var sizes={{}};ALL_SIZES.forEach(function(s){{sizes[s]=0;}});
-      _renderSizeButtons(sizes);
-    }});
+    .then(function(d){{_renderSizeButtons(d.sizes||{{}});}})
+    .catch(function(){{var s={{}};ALL_SIZES.forEach(function(sz){{s[sz]=0;}});_renderSizeButtons(s);}});
   openModal('restockModal');
 }}
 
 function submitRestock(){{
   var selected=Object.keys(_rsSelected);
   if(selected.length===0){{showToast('Please select at least one size');return;}}
-  var tasks=[];
-  var valid=true;
+  var tasks=[];var valid=true;
   selected.forEach(function(sz){{
     var inp=document.getElementById('rsinp-'+sz);
     var qty=inp?parseInt(inp.value):0;
@@ -652,7 +562,6 @@ function submitRestock(){{
     tasks.push({{size:sz,stock:qty}});
   }});
   if(!valid)return;
-  // Submit all sizes sequentially
   var results=[];
   function next(i){{
     if(i>=tasks.length){{
@@ -664,8 +573,7 @@ function submitRestock(){{
     }}
     var t=tasks[i];
     fetch('/admin-panel/products/'+_rsPid+'/restock-size',{{
-      method:'POST',
-      headers:{{'Content-Type':'application/json'}},
+      method:'POST',headers:{{'Content-Type':'application/json'}},
       body:JSON.stringify({{size:t.size,stock:t.stock}})
     }}).then(function(r){{return r.json();}}).then(function(d){{
       if(d.success)results.push({{size:t.size,added:t.stock,total:d.new_stock}});
@@ -769,22 +677,62 @@ function removeCover() {{
     document.getElementById('coverPickerArea').style.borderColor = 'var(--gold)';
     document.getElementById('coverPickerArea').style.background = 'rgba(232,184,75,0.04)';
 }}
-function setVariantCount(n) {{
-    // Legacy — now handled by buildStyleRows
-    document.getElementById('styleCountInput').value = n;
-    buildStyleRows();
+var _STYLE_COLORS=[
+  {{bg:'rgba(232,184,75,0.05)',border:'rgba(232,184,75,0.2)',label:'var(--gold)'}},
+  {{bg:'rgba(61,142,248,0.05)',border:'rgba(61,142,248,0.2)',label:'var(--blue)'}},
+  {{bg:'rgba(168,85,247,0.05)',border:'rgba(168,85,247,0.2)',label:'var(--purple)'}},
+  {{bg:'rgba(46,213,115,0.05)',border:'rgba(46,213,115,0.2)',label:'var(--green)'}},
+  {{bg:'rgba(255,71,87,0.05)',border:'rgba(255,71,87,0.2)',label:'var(--red)'}},
+];
+var _SIZES=['XS','S','M','L','XL','XXL'];
+function buildStyleRows(){{
+  var n=parseInt(document.getElementById('styleCountInput').value)||1;
+  if(n<1)n=1;if(n>20)n=20;
+  document.getElementById('variantCountInput').value=n;
+  var container=document.getElementById('variantRows');
+  container.innerHTML='';
+  for(var i=1;i<=n;i++){{
+    var col=_STYLE_COLORS[(i-1)%_STYLE_COLORS.length];
+    var sizeBtns=_SIZES.map(function(sz){{
+      return '<button type="button" data-variant="'+i+'" data-size="'+sz+'" onclick="toggleSizeInput(this.dataset.variant,this.dataset.size,this)" style="padding:6px 14px;border-radius:6px;border:1px solid var(--border);background:var(--bg);color:var(--gray);font-size:12px;font-weight:600;cursor:pointer;transition:all 0.15s;">'+sz+'</button>';
+    }}).join('');
+    container.innerHTML+='<div class="variant-row" id="vrow'+i+'" style="background:'+col.bg+';border:1px solid '+col.border+';border-radius:10px;padding:14px;margin-bottom:12px;">'
+      +'<div style="font-size:11px;font-weight:700;color:'+col.label+';text-transform:uppercase;letter-spacing:1px;margin-bottom:10px;">Style '+i+'</div>'
+      +'<div class="form-row">'
+        +'<div class="form-group"><label class="form-label">Price in USD ($)</label>'
+          +'<input name="price_'+i+'" type="number" step="0.01" class="form-input" '+(i===1?'required':'')+' placeholder="Enter price"></div>'
+        +'<div class="form-group"><label class="form-label">Stock</label>'
+          +'<input name="stock_'+i+'" type="number" value="0" class="form-input" style="color:var(--gold);" title="Auto-calculated from sizes"></div>'
+      +'</div>'
+      +'<div class="form-group"><label class="form-label">Description / Style Details</label>'
+        +'<input name="desc_'+i+'" class="form-input" placeholder="e.g. White with pink print"></div>'
+      +'<div class="form-group"><label class="form-label">Sizes <span style="font-size:10px;color:var(--gray);font-weight:400;text-transform:none;letter-spacing:0;">(tap a size to set its stock quantity)</span></label>'
+        +'<div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px;">'+sizeBtns+'</div>'
+        +'<div id="sizeInputs_'+i+'"></div></div>'
+      +'<div class="form-group"><label class="form-label">Image</label>'
+        +'<label style="display:flex;align-items:center;gap:10px;padding:10px 14px;background:var(--bg);border:1px dashed '+col.label+';border-radius:8px;cursor:pointer;font-size:12px;color:var(--gray);">'
+          +'<span style="font-size:18px;">📷</span>'
+          +'<span id="imgTxt'+i+'">Click to upload</span>'
+          +'<input name="image_'+i+'" type="file" accept="image/*" style="display:none;" onchange="previewVariantImg(this,'+i+')">'
+        +'</label>'
+        +'<img id="imgPrev'+i+'" src="" style="display:none;width:100%;height:80px;object-fit:cover;border-radius:6px;margin-top:6px;">'
+      +'</div>'
+    +'</div>';
+  }}
+  document.getElementById('addFormActions').style.display='flex';
+  updateVariantPriceLabels();
 }}
-function updateVariantPriceLabels() {{
-    const RATES   = {{USD:1,NGN:1600,GBP:0.79,EUR:0.92,GHS:15.5}};
-    const SYMBOLS = {{USD:'$',NGN:'₦',GBP:'£',EUR:'€',GHS:'₵'}};
-    const saved = JSON.parse(localStorage.getItem('elite_settings') || '{{}}');
-    const cur = saved.currency || 'USD';
-    const sym = SYMBOLS[cur] || '$';
-    var n = parseInt(document.getElementById('variantCountInput').value) || 1;
-    for (var i = 1; i <= n; i++) {{
-        var lbl = document.getElementById('priceLbl'+i);
-        if (lbl) lbl.textContent = 'Price in ' + cur + ' (' + sym + ')';
-    }}
+function setVariantCount(n){{
+  document.getElementById('styleCountInput').value=n;
+  buildStyleRows();
+}}
+function updateVariantPriceLabels(){{
+  var RATES={{USD:1,NGN:1600,GBP:0.79,EUR:0.92,GHS:15.5}};
+  var SYMBOLS={{USD:'$',NGN:'₦',GBP:'£',EUR:'€',GHS:'₵'}};
+  var saved=JSON.parse(localStorage.getItem('elite_settings')||'{{}}');
+  var cur=saved.currency||'USD';var sym=SYMBOLS[cur]||'$';
+  var n=parseInt(document.getElementById('variantCountInput').value)||1;
+  for(var i=1;i<=n;i++){{var lbl=document.getElementById('priceLbl'+i);if(lbl)lbl.textContent='Price in '+cur+' ('+sym+')';}}
 }}
 function previewVariantImg(input, num) {{
     const file = input.files[0];
@@ -797,6 +745,9 @@ function previewVariantImg(input, num) {{
     }};
     reader.readAsDataURL(file);
 }}
+document.addEventListener('DOMContentLoaded', () => {{
+    setVariantCount(1);
+}});
 function previewImg(input) {{
     const file = input.files[0];
     if (!file) return;
@@ -807,64 +758,25 @@ function previewImg(input) {{
     }};
     reader.readAsDataURL(file);
 }}
-function isMobile(){{ return window.innerWidth <= 768; }}
-function closeMobileSidebar(){{
-    document.getElementById('adminSidebar').classList.remove('mobile-open');
-    document.getElementById('sidebarOverlay').classList.remove('open');
-}}
 function toggleSidebar() {{
     const sidebar = document.getElementById('adminSidebar');
     const layout  = document.getElementById('adminLayout');
     const btn     = document.getElementById('sidebarToggle');
-    const overlay = document.getElementById('sidebarOverlay');
-    if (isMobile()) {{
-        // Mobile: slide-in drawer
-        const isOpen = sidebar.classList.toggle('mobile-open');
-        overlay.classList.toggle('open', isOpen);
-        btn.textContent = isOpen ? '✕' : '☰';
-    }} else {{
-        // Desktop: collapse to icons
-        const collapsed = sidebar.classList.toggle('collapsed');
-        layout.classList.toggle('collapsed', collapsed);
-        btn.classList.toggle('collapsed', collapsed);
-        btn.textContent = collapsed ? '❯' : '❮';
-        localStorage.setItem('elite_admin_sidebar', collapsed ? '1' : '0');
-    }}
+    const collapsed = sidebar.classList.toggle('collapsed');
+    layout.classList.toggle('collapsed', collapsed);
+    btn.classList.toggle('collapsed', collapsed);
+    btn.textContent = collapsed ? '❯' : '❮';
+    localStorage.setItem('elite_admin_sidebar', collapsed ? '1' : '0');
 }}
 document.addEventListener('DOMContentLoaded', () => {{
-    const btn = document.getElementById('sidebarToggle');
-    if (isMobile()) {{
-        // Mobile: start with hamburger, sidebar hidden
-        if(btn) btn.textContent = '☰';
-    }} else {{
-        const savedState = localStorage.getItem('elite_admin_sidebar');
-        if (savedState === '1') {{
-            const sidebar = document.getElementById('adminSidebar');
-            const layout  = document.getElementById('adminLayout');
-            if(sidebar) sidebar.classList.add('collapsed');
-            if(layout)  layout.classList.add('collapsed');
-            if(btn)  {{ btn.classList.add('collapsed'); btn.textContent = '❯'; }}
-        }}
-    }}
-    // Close sidebar when a nav item is tapped on mobile
-    document.querySelectorAll('.nav-item').forEach(function(item){{
-        item.addEventListener('click', function(){{
-            if(isMobile()) closeMobileSidebar();
-        }});
-    }});
-}});
-// Handle resize — reset mobile state when going to desktop
-window.addEventListener('resize', function(){{
-    if(!isMobile()){{
-        closeMobileSidebar();
-        var btn = document.getElementById('sidebarToggle');
-        if(btn && !document.getElementById('adminSidebar').classList.contains('collapsed')){{
-            btn.textContent = '❮';
-        }}
-    }} else {{
-        var btn = document.getElementById('sidebarToggle');
-        var sidebar = document.getElementById('adminSidebar');
-        if(btn && !sidebar.classList.contains('mobile-open')) btn.textContent = '☰';
+    const savedState = localStorage.getItem('elite_admin_sidebar');
+    if (savedState === '1') {{
+        const sidebar = document.getElementById('adminSidebar');
+        const layout  = document.getElementById('adminLayout');
+        const btn     = document.getElementById('sidebarToggle');
+        if(sidebar) sidebar.classList.add('collapsed');
+        if(layout)  layout.classList.add('collapsed');
+        if(btn)  {{ btn.classList.add('collapsed'); btn.textContent = '❯'; }}
     }}
 }});
 function confirmDelete(msg, url){{if(confirm(msg)) window.location=url;}}
@@ -951,10 +863,6 @@ function applyTheme(name) {{
 # ─────────────────────────────────────────
 # AUTH
 # ─────────────────────────────────────────
-@app.route('/')
-def root():
-    return redirect(url_for('admin_login'))
-
 @app.route('/admin-panel', methods=['GET'])
 @app.route('/admin-panel/dashboard', methods=['GET'])
 @admin_required
@@ -969,7 +877,7 @@ def admin_dashboard():
     total_rev = cs.fetchone()[0]
     cs.execute("SELECT COUNT(*) FROM orders WHERE status='confirmed' OR status='processing'")
     pending = cs.fetchone()[0]
-    cs.execute('SELECT COUNT(*) FROM products WHERE stock < 20')
+    cs.execute('SELECT COUNT(*) FROM products WHERE stock <= 5')
     low_stock = cs.fetchone()[0]
     try:
         cs.execute('SELECT id,user_email,total,status,created_at,payment_method FROM orders ORDER BY id DESC LIMIT 8')
@@ -1009,24 +917,9 @@ def admin_dashboard():
         chart_orders_data.append(row[1])
     conn_chart.close()
 
-    # Low stock products (total)
+    # Per-size stock alerts (stock <= 3)
     conn_ls = sqlite3.connect(STORE_DB)
     cls = conn_ls.cursor()
-    # Sync each product's stock to the sum of its size stocks first
-    try:
-        cls.execute('SELECT DISTINCT product_id FROM product_size_stock')
-        pids = [r[0] for r in cls.fetchall()]
-        for pid in pids:
-            cls.execute('SELECT SUM(stock) FROM product_size_stock WHERE product_id=?', (pid,))
-            size_sum = cls.fetchone()[0]
-            if size_sum is not None:
-                cls.execute('UPDATE products SET stock=? WHERE id=?', (size_sum, pid))
-        conn_ls.commit()
-    except: pass
-    cls.execute('SELECT id, name, category, stock, description FROM products WHERE stock < 20 ORDER BY name ASC, stock ASC')
-    low_stock_items = cls.fetchall()
-
-    # Per-size stock alerts (stock <= 3)
     size_oos_items = []
     try:
         cls.execute('''SELECT p.id, p.name, p.category, s.size, s.stock, p.description
@@ -1035,51 +928,6 @@ def admin_dashboard():
         size_oos_items = cls.fetchall()
     except: pass
     conn_ls.close()
-
-    # Group low stock items by product name for folder display
-    from collections import OrderedDict as _OD
-    ls_groups = _OD()
-    for ls in low_stock_items:
-        ls_groups.setdefault(ls[1], []).append(ls)
-
-    low_stock_html = ''
-    if ls_groups:
-        for ls_name, ls_variants in ls_groups.items():
-            multi = len(ls_variants) > 1
-            ls_gid = f'lsg-{abs(hash(ls_name)) % 999999}'
-            first = ls_variants[0]
-            total_ls_stock = sum(v[3] for v in ls_variants)
-            sc = 'color:var(--red);font-weight:700' if total_ls_stock == 0 else ('color:var(--gold);font-weight:700' if total_ls_stock < 20 else '')
-            if multi:
-                low_stock_html += f'''<tr style="background:rgba(232,184,75,0.04);cursor:pointer;" onclick="toggleLsGroup('{ls_gid}')">
-        <td><strong>{ls_name}</strong><div style="font-size:10px;color:var(--gray);margin-top:2px;">📁 {len(ls_variants)} styles</div></td>
-        <td><span class="badge badge-{first[2].lower()}">{first[2]}</span></td>
-        <td style="{sc}">{total_ls_stock} total <span id="lsarrow-{ls_gid}" style="font-size:10px;color:var(--gray);">▶ expand</span></td>
-        <td></td>
-    </tr>'''
-                for v in ls_variants:
-                    vsc = 'color:var(--red);font-weight:700' if v[3]==0 else 'color:var(--gold);font-weight:700'
-                    vdesc = v[4] or ''
-                    desc_html = f'<div style="font-size:10px;color:var(--gray);margin-top:2px;">{vdesc}</div>' if vdesc else ''
-                    low_stock_html += f'''<tr class="lsgroup-{ls_gid}" style="display:none;background:rgba(255,255,255,0.02);">
-        <td style="padding-left:24px;"><span style="color:var(--gray);font-size:11px;">↳</span> {ls_name}{desc_html}</td>
-        <td><span class="badge badge-{v[2].lower()}">{v[2]}</span></td>
-        <td style="{vsc}">{v[3]} {"(Out)" if v[3]==0 else "left"}</td>
-        <td><button class="btn btn-ghost" style="padding:4px 8px;font-size:11px;" onclick="event.stopPropagation();openRestockModal({v[0]},`{v[1].replace('`','&#96;')}`,`XS`,{v[3]})">📦 Restock</button></td>
-    </tr>'''
-            else:
-                v = ls_variants[0]
-                vsc = 'color:var(--red);font-weight:700' if v[3]==0 else 'color:var(--gold);font-weight:700'
-                vdesc = v[4] or ''
-                desc_html = f'<div style="font-size:10px;color:var(--gray);margin-top:2px;">{vdesc}</div>' if vdesc else ''
-                low_stock_html += f'''<tr>
-        <td><strong>{ls_name}</strong>{desc_html}</td>
-        <td><span class="badge badge-{v[2].lower()}">{v[2]}</span></td>
-        <td style="{vsc}">{v[3]} {"(Out)" if v[3]==0 else "left"}</td>
-        <td><button class="btn btn-ghost" style="padding:4px 8px;font-size:11px;" onclick="openRestockModal({v[0]},`{v[1].replace('`','&#96;')}`,`XS`,{v[3]})">📦 Restock</button></td>
-    </tr>'''
-    else:
-        low_stock_html = '<tr><td colspan="4" style="color:var(--green);text-align:center;padding:20px;">✓ All products well stocked</td></tr>'
 
     # Build size alerts HTML
     size_alerts_html = ''
@@ -1096,7 +944,7 @@ def admin_dashboard():
         <td><span class="badge badge-{cat2.lower()}">{cat2}</span></td>
         <td><span style="background:{bbg};color:{bclr};padding:2px 10px;border-radius:20px;font-size:11px;font-weight:700;">{sz2}</span></td>
         <td style="color:{clr};font-weight:700;font-size:12px;">{lbl}</td>
-        <td><button class="btn btn-green" style="padding:4px 10px;font-size:11px;" onclick="openRestockDirect({pid2},'{pname2.replace(chr(39),chr(96))}','{sz2}',{stk2})">📦 Restock</button></td>
+        <td><button class="btn btn-green" style="padding:4px 10px;font-size:11px;" onclick="openRestockModal({pid2},'{pname2.replace(chr(39),chr(96))}','{sz2}',{stk2})">📦 Restock</button></td>
     </tr>'''
     if not size_alerts_html:
         size_alerts_html = '<tr><td colspan="5" style="color:var(--green);text-align:center;padding:20px;">✓ All sizes well stocked</td></tr>'
@@ -1129,7 +977,7 @@ def admin_dashboard():
   <div class="stat-card red">
     <div class="stat-label">🛍️ Products</div>
     <div class="stat-value">{total_products}</div>
-    <div class="stat-sub" style="color:{{'var(--red)' if low_stock else 'var(--gray)'}}">{'⚠️ '+str(low_stock)+' not well stocked' if low_stock else 'All good'}</div>
+    <div class="stat-sub" style="color:var(--gray)">All good</div>
   </div>
 </div>
 
@@ -1159,13 +1007,7 @@ def admin_dashboard():
   </table>
 </div>
 
-<div style="display:grid;grid-template-columns:1fr 1fr;gap:20px;margin-bottom:20px;">
-  <div class="card">
-    <div class="card-header"><div class="card-title">⚠️ Low Stock Alerts</div><a href="/admin-panel/products?filter=low_stock" class="btn btn-ghost">View All</a></div>
-    <table><thead><tr><th>Product</th><th>Category</th><th>Stock</th><th>Action</th></tr></thead>
-    <tbody>{low_stock_html}</tbody></table>
-  </div>
-  <div class="card">
+<div class="card" style="margin-bottom:20px;">
     <div class="card-header"><div class="card-title">🕐 Recent Orders</div><a href="/admin-panel/orders" class="btn btn-ghost">View All</a></div>
     <table><thead><tr><th>#</th><th>Customer</th><th>Total</th><th>Status</th><th>Action</th></tr></thead>
     <tbody>{"".join(f'''<tr>
@@ -1176,7 +1018,6 @@ def admin_dashboard():
         <td><a href="/admin-panel/orders/{r[0]}" class="btn btn-ghost" style="padding:5px 10px;font-size:11px;">View</a></td>
     </tr>''' for r in recent_orders)}</tbody></table>
   </div>
-</div>
 
 <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 <script>
@@ -1234,15 +1075,6 @@ def admin_dashboard():
     }}
   }});
 }})();
-</script>
-<script>
-function toggleLsGroup(gid) {{
-  var rows = document.querySelectorAll('.lsgroup-' + gid);
-  var arrow = document.getElementById('lsarrow-' + gid);
-  var isOpen = rows.length > 0 && rows[0].style.display !== 'none';
-  rows.forEach(function(r) {{ r.style.display = isOpen ? 'none' : 'table-row'; }});
-  if (arrow) arrow.textContent = isOpen ? '▶ expand' : '▼ collapse';
-}}
 </script>'''
     return page(content, 'dashboard', 'Dashboard')
 
@@ -1256,8 +1088,7 @@ def admin_login():
             return redirect(url_for('admin_dashboard'))
         error = 'Incorrect password'
     return render_template_string(f'''<!DOCTYPE html><html><head>
-<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,shrink-to-fit=no">
-<title>Admin Login</title>
+<meta charset="UTF-8"><title>Admin Login</title>
 <style>{BASE_STYLE}
 .login-card form{{text-align:left;}}
 </style></head><body>
@@ -1296,15 +1127,12 @@ def set_currency():
 def admin_products():
     q = request.args.get('q','').strip()
     cat = request.args.get('cat','')
-    low_stock_only = request.args.get('filter') == 'low_stock'
     conn = sqlite3.connect(STORE_DB)
     c = conn.cursor()
     if q:
         c.execute('SELECT * FROM products WHERE name LIKE ? ORDER BY name ASC, id ASC', (f'%{q}%',))
     elif cat:
         c.execute('SELECT * FROM products WHERE category=? ORDER BY name ASC, id ASC', (cat,))
-    elif low_stock_only:
-        c.execute('SELECT * FROM products WHERE stock < 20 ORDER BY stock ASC, name ASC')
     else:
         c.execute('SELECT * FROM products ORDER BY name ASC, id ASC')
     rows = c.fetchall()
@@ -1323,8 +1151,6 @@ def admin_products():
         c.execute('SELECT * FROM products WHERE name LIKE ? ORDER BY name ASC, id ASC', (f'%{q}%',))
     elif cat:
         c.execute('SELECT * FROM products WHERE category=? ORDER BY name ASC, id ASC', (cat,))
-    elif low_stock_only:
-        c.execute('SELECT * FROM products WHERE stock < 20 ORDER BY stock ASC, name ASC')
     else:
         c.execute('SELECT * FROM products ORDER BY name ASC, id ASC')
     rows = c.fetchall()
@@ -1340,9 +1166,7 @@ def admin_products():
         groups[name].append(r)
 
     rows_html = ''
-    row_num = 0
     for name, variants in groups.items():
-        row_num += 1
         gid = f'grp-{abs(hash(name)) % 999999}'
         total_stock = sum((v[7] if len(v)>7 else 0) for v in variants)
         stock_color = 'color:var(--red);font-weight:700' if total_stock <= 5 else ''
@@ -1350,7 +1174,7 @@ def admin_products():
         # Folder/group header row
         rows_html += f'''<tr id="hrow-{gid}" style="background:rgba(232,184,75,0.06);cursor:{'pointer' if multi else 'default'};" {'onclick="toggleGroup(\'' + gid + '\')"' if multi else ''}>
         <td style="padding:8px;"><input type="checkbox" class="prod-chk" value="{variants[0][0]}" onchange="updateBulkBar()" style="width:16px;height:16px;accent-color:var(--gold);cursor:pointer;" onclick="event.stopPropagation()"></td>
-        <td style="font-family:'DM Mono',monospace;color:var(--gray);font-size:11px">{'📁' if multi else str(row_num)}</td>
+        <td style="font-family:'DM Mono',monospace;color:var(--gray);font-size:11px">{'📁' if multi else ('#'+str(variants[0][0]))}</td>
         <td><strong>{name}</strong>{f'<span style="font-size:11px;background:rgba(232,184,75,0.15);color:var(--gold);padding:2px 8px;border-radius:20px;margin-left:8px;font-weight:700;">{len(variants)} styles</span>' if multi else f'<div style="font-size:11px;color:#888;margin-top:2px;">{variants[0][2] or ""}</div>'}</td>
         <td><span class="badge badge-{variants[0][4].lower()}">{variants[0][4]}</span></td>
         <td style="color:var(--gray);font-size:12px">{variants[0][5]}</td>
@@ -1360,16 +1184,15 @@ def admin_products():
         <td>{'<span style="font-size:11px;color:var(--gray);">'+str(len(variants))+' variants</span>' if multi else f'<button class="btn btn-ghost" style="font-size:11px;padding:5px 10px;" onclick="openEditModal({variants[0][0]},\'{variants[0][1].replace(chr(39), chr(96))}\',{variants[0][3]},{variants[0][7] if len(variants[0])>7 else 0},\'{variants[0][2] or ""}\',\'{variants[0][4]}\',\'{variants[0][5]}\')" >Edit</button><button class="btn btn-danger" style="font-size:11px;padding:5px 10px;margin-left:4px;" onclick="confirmDelete(\'Delete {variants[0][1].replace(chr(39), chr(96))}?\',\'/admin-panel/products/{variants[0][0]}/delete\')">Delete</button>'}</td>
     </tr>'''
         if multi:
-            for v_idx, r in enumerate(variants, 1):
+            for r in variants:
                 stock_val = r[7] if len(r)>7 else 0
                 sc = 'color:var(--red);font-weight:700' if stock_val<=5 else ''
                 rows_html += f'''<tr id="vrow-{gid}-{r[0]}" class="variant-row-{gid}" style="display:none;background:rgba(255,255,255,0.02);">
         <td style="padding:8px;"><input type="checkbox" class="prod-chk" value="{r[0]}" onchange="updateBulkBar()" style="width:16px;height:16px;accent-color:var(--gold);cursor:pointer;"></td>
-        <td style="font-family:'DM Mono',monospace;color:var(--gray);font-size:11px;padding-left:24px;">↳{row_num}.{v_idx}</td>
+        <td style="font-family:'DM Mono',monospace;color:var(--gray);font-size:11px;padding-left:24px;">↳#{r[0]}</td>
         <td><span style="font-size:12px;color:var(--gray);padding-left:16px;">{r[2] or '(no description)'}</span></td>
         <td><span class="badge badge-{r[4].lower()}">{r[4]}</span></td>
         <td style="color:var(--gray);font-size:12px">{r[5]}</td>
-        <td>
         <td>
           <div class="editable">
             <span id="disp-price-{r[0]}">{fmt(r[3])}</span>
@@ -1380,7 +1203,13 @@ def admin_products():
           </div>
         </td>
         <td>
-          <span id="disp-stock-{r[0]}" style="{sc}">{stock_val}{'⚠️' if stock_val<=5 else ''}</span>
+          <div class="editable">
+            <span id="disp-stock-{r[0]}" style="{sc}">{stock_val}{'⚠️' if stock_val<=5 else ''}</span>
+            <button class="edit-btn" id="edit-btn-stock-{r[0]}" onclick="editInline('stock',{r[0]},{stock_val})">✏️</button>
+            <input class="edit-input" id="inp-stock-{r[0]}" type="number" min="0">
+            <button class="save-btn" id="save-btn-stock-{r[0]}" onclick="saveProd('stock',{r[0]})">Save</button>
+            <button class="cancel-btn" id="cancel-btn-stock-{r[0]}" onclick="cancelInline('stock',{r[0]})">✕</button>
+          </div>
         </td>
         <td><button class="btn btn-ghost" style="font-size:11px;padding:5px 10px;" onclick="openRestockModal({r[0]},'{r[1].replace(chr(39),chr(96))}','XS',{stock_val})">📦 Restock</button></td>
         <td>
@@ -1391,10 +1220,9 @@ def admin_products():
 
     content = f'''
 <div class="page-header">
-  <div class="page-title">{'⚠️ Low Stock ' if low_stock_only else 'Products '}<span>({len(rows)})</span></div>
+  <div class="page-title">Products <span>({len(rows)})</span></div>
   <button class="btn btn-gold" onclick="openModal('addModal')">+ Add Product</button>
 </div>
-{'<div style="background:rgba(255,71,87,0.08);border:1px solid rgba(255,71,87,0.25);border-radius:10px;padding:12px 18px;margin-bottom:16px;display:flex;align-items:center;justify-content:space-between;"><span style="font-size:13px;font-weight:600;color:var(--red);">⚠️ Showing only products with stock below 20</span><a href="/admin-panel/products" class="btn btn-ghost" style="font-size:12px;">✕ Clear filter</a></div>' if low_stock_only else ''}
 
 <div class="card" style="padding:16px 20px;margin-bottom:20px;display:flex;gap:12px;align-items:center;">
   <form method="GET" style="display:flex;gap:10px;align-items:center;flex:1;">
@@ -1405,7 +1233,6 @@ def admin_products():
     </select>
     <button type="submit" class="btn btn-gold">Search</button>
     <a href="/admin-panel/products" class="btn btn-ghost">Clear</a>
-    <a href="/admin-panel/products?filter=low_stock" class="btn btn-danger" style="{'background:rgba(255,71,87,0.35);border-color:var(--red);' if low_stock_only else ''}">⚠️ Below 20</a>
   </form>
 </div>
 
@@ -1474,57 +1301,6 @@ def admin_products():
 
 <script>
 let _nameCheckTimer = null;
-var _STYLE_COLORS = [
-  {{bg:'rgba(232,184,75,0.05)',border:'rgba(232,184,75,0.2)',label:'var(--gold)'}},
-  {{bg:'rgba(61,142,248,0.05)',border:'rgba(61,142,248,0.2)',label:'var(--blue)'}},
-  {{bg:'rgba(168,85,247,0.05)',border:'rgba(168,85,247,0.2)',label:'var(--purple)'}},
-  {{bg:'rgba(46,213,115,0.05)',border:'rgba(46,213,115,0.2)',label:'var(--green)'}},
-  {{bg:'rgba(255,71,87,0.05)',border:'rgba(255,71,87,0.2)',label:'var(--red)'}},
-];
-var _SIZES = ['XS','S','M','L','XL','XXL'];
-
-function buildStyleRows() {{
-  var n = parseInt(document.getElementById('styleCountInput').value) || 1;
-  if (n < 1) n = 1;
-  if (n > 20) n = 20;
-  document.getElementById('variantCountInput').value = n;
-  var container = document.getElementById('variantRows');
-  container.innerHTML = '';
-  for (var i = 1; i <= n; i++) {{
-    var col = _STYLE_COLORS[(i-1) % _STYLE_COLORS.length];
-    var sizeBtns = _SIZES.map(function(sz) {{
-      return '<button type="button" data-variant="'+i+'" data-size="'+sz+'" onclick="toggleSizeInput(this.dataset.variant,this.dataset.size,this)" '
-        +'style="padding:6px 14px;border-radius:6px;border:1px solid var(--border);background:var(--bg);color:var(--gray);font-size:12px;font-weight:600;cursor:pointer;transition:all 0.15s;">'+sz+'</button>';
-    }}).join('');
-    container.innerHTML += '<div class="variant-row" id="vrow'+i+'" style="background:'+col.bg+';border:1px solid '+col.border+';border-radius:10px;padding:14px;margin-bottom:12px;">'
-      +'<div style="font-size:11px;font-weight:700;color:'+col.label+';text-transform:uppercase;letter-spacing:1px;margin-bottom:10px;">Style '+i+'</div>'
-      +'<div class="form-row">'
-        +'<div class="form-group"><label class="form-label">Price in USD ($)</label>'
-          +'<input name="price_'+i+'" type="number" step="0.01" class="form-input" '+(i===1?'required':'')+' placeholder="Enter price"></div>'
-        +'<div class="form-group"><label class="form-label">Stock</label>'
-          +'<input name="stock_'+i+'" type="number" value="0" class="form-input" style="color:var(--gold);" title="Auto-calculated from sizes"></div>'
-      +'</div>'
-      +'<div class="form-group"><label class="form-label">Description / Style Details</label>'
-        +'<input name="desc_'+i+'" class="form-input" placeholder="e.g. White with pink print"></div>'
-      +'<div class="form-group">'
-        +'<label class="form-label">Sizes <span style="font-size:10px;color:var(--gray);font-weight:400;text-transform:none;letter-spacing:0;">(tap a size to set its stock quantity)</span></label>'
-        +'<div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px;">'+sizeBtns+'</div>'
-        +'<div id="sizeInputs_'+i+'"></div>'
-      +'</div>'
-      +'<div class="form-group"><label class="form-label">Image</label>'
-        +'<label style="display:flex;align-items:center;gap:10px;padding:10px 14px;background:var(--bg);border:1px dashed '+col.label+';border-radius:8px;cursor:pointer;font-size:12px;color:var(--gray);">'
-          +'<span style="font-size:18px;">📷</span>'
-          +'<span id="imgTxt'+i+'">Click to upload</span>'
-          +'<input name="image_'+i+'" type="file" accept="image/*" style="display:none;" onchange="previewVariantImg(this,'+i+')">'
-        +'</label>'
-        +'<img id="imgPrev'+i+'" src="" style="display:none;width:100%;height:80px;object-fit:cover;border-radius:6px;margin-top:6px;">'
-      +'</div>'
-    +'</div>';
-  }}
-  document.getElementById('addFormActions').style.display = 'flex';
-  updateVariantPriceLabels();
-}}
-
 function toggleGroup(gid) {{
     var rows = document.querySelectorAll('.variant-row-' + gid);
     var hrow = document.getElementById('hrow-' + gid);
@@ -1586,29 +1362,31 @@ function toggleSizeInput(variant, size, btn) {{
     var cont = document.getElementById('sizeInputs_' + variant);
     var existing = document.getElementById('sizeRow_' + variant + '_' + size);
     if (existing) {{
-        // Already open — close it and deactivate
         existing.remove();
         delete _activeSizes[key];
-        btn.style.background = 'var(--bg)'; btn.style.borderColor = 'var(--border)'; btn.style.color = 'var(--gray)';
+        btn.style.background = 'var(--bg)';
+        btn.style.borderColor = 'var(--border)';
+        btn.style.color = 'var(--gray)';
     }} else {{
-        // Open a stock input for this size
         _activeSizes[key] = true;
-        btn.style.background = 'rgba(232,184,75,0.18)'; btn.style.borderColor = 'var(--gold)'; btn.style.color = 'var(--gold)';
+        btn.style.background = 'rgba(232,184,75,0.18)';
+        btn.style.borderColor = 'var(--gold)';
+        btn.style.color = 'var(--gold)';
         var row = document.createElement('div');
         row.id = 'sizeRow_' + variant + '_' + size;
-        row.style.cssText = 'display:flex;align-items:center;gap:10px;padding:8px 12px;background:rgba(232,184,75,0.06);border:1px solid rgba(232,184,75,0.2);border-radius:8px;margin-bottom:6px;animation:fadeIn 0.15s ease;';
+        row.style.cssText = 'display:flex;align-items:center;gap:10px;padding:8px 12px;background:rgba(232,184,75,0.06);border:1px solid rgba(232,184,75,0.2);border-radius:8px;margin-bottom:6px;';
+        var lbl = document.createElement('span');
+        lbl.style.cssText = 'font-size:13px;font-weight:700;color:var(--gold);min-width:36px;';
+        lbl.textContent = size;
         var inp = document.createElement('input');
         inp.type = 'number';
         inp.name = 'size_stock_' + variant + '_' + size;
         inp.min = '0';
         inp.value = '0';
         inp.style.cssText = 'padding:6px 10px;background:var(--bg);border:1px solid var(--border);border-radius:6px;color:var(--white);font-size:13px;width:90px;outline:none;';
-        inp.addEventListener('focus', function() {{ this.style.borderColor = 'var(--gold)'; }});
-        inp.addEventListener('blur',  function() {{ this.style.borderColor = 'var(--border)'; }});
+        inp.addEventListener('focus', function() {{ inp.style.borderColor = 'var(--gold)'; }});
+        inp.addEventListener('blur',  function() {{ inp.style.borderColor = 'var(--border)'; }});
         inp.addEventListener('input', function() {{ updateSizeTotal(variant); }});
-        var lbl = document.createElement('span');
-        lbl.style.cssText = 'font-size:13px;font-weight:700;color:var(--gold);min-width:36px;';
-        lbl.textContent = size;
         var units = document.createElement('span');
         units.style.cssText = 'font-size:11px;color:var(--gray);';
         units.textContent = 'units';
@@ -1623,11 +1401,9 @@ function toggleSizeInput(variant, size, btn) {{
 function updateSizeTotal(variant) {{
     var total = 0;
     var cont = document.getElementById('sizeInputs_' + variant);
-    if (cont) {{
-        cont.querySelectorAll('input[type=number]').forEach(function(i) {{
-            total += parseInt(i.value) || 0;
-        }});
-    }}
+    if (cont) cont.querySelectorAll('input[type=number]').forEach(function(i) {{
+        total += parseInt(i.value) || 0;
+    }});
     var stockField = document.querySelector('#vrow' + variant + ' input[name="stock_' + variant + '"]');
     if (stockField) stockField.value = total;
 }}
@@ -1730,34 +1506,6 @@ def admin_add_product_multi():
         if usd_price > 0:
             c.execute('INSERT INTO products (name,description,price,category,type,image,stock,created_at) VALUES (?,?,?,?,?,?,?,?)',
                 (name, desc, usd_price, category, ptype, image_data, stock, now))
-            # Save per-size stock entries
-            new_id = c.lastrowid if hasattr(c, 'lastrowid') else None
-            if new_id is None:
-                try:
-                    c.execute('SELECT id FROM products WHERE name=? AND description=? AND created_at=? ORDER BY id DESC LIMIT 1', (name, desc, now))
-                    row_id = c.fetchone()
-                    new_id = row_id[0] if row_id else None
-                except: pass
-            if new_id:
-                ALL_SIZES_ORDER = ['XS','S','M','L','XL','XXL']
-                total_size_stock = 0
-                for sz in ALL_SIZES_ORDER:
-                    field_name = f'size_stock_{i}_{sz}'
-                    sz_val = request.form.get(field_name)
-                    if sz_val is not None:
-                        sz_qty = int(sz_val or 0)
-                        if sz_qty > 0:
-                            try:
-                                c.execute('INSERT INTO product_size_stock (product_id, size, stock) VALUES (?,?,?) ON CONFLICT(product_id,size) DO UPDATE SET stock=excluded.stock',
-                                    (new_id, sz, sz_qty))
-                            except:
-                                try:
-                                    c.execute('INSERT OR REPLACE INTO product_size_stock (product_id, size, stock) VALUES (?,?,?)', (new_id, sz, sz_qty))
-                                except: pass
-                            total_size_stock += sz_qty
-                # If sizes were set, update the product's total stock to the sum of sizes
-                if total_size_stock > 0:
-                    c.execute('UPDATE products SET stock=? WHERE id=?', (total_size_stock, new_id))
     conn.commit(); conn.close()
     return redirect(url_for('admin_products'))
 
@@ -2296,33 +2044,8 @@ def admin_get_size_stocks(pid):
     c = conn.cursor()
     c.execute('SELECT size, stock FROM product_size_stock WHERE product_id=?', (pid,))
     rows = c.fetchall()
-    # Also get the product's total stock from products table
-    c.execute('SELECT stock FROM products WHERE id=?', (pid,))
-    prod_row = c.fetchone()
-    product_stock = prod_row[0] if prod_row else 0
     conn.close()
     sizes = {r[0]: r[1] for r in rows}
-    # If no size rows exist OR all sizes are 0, but product has stock,
-    # distribute that stock evenly across all sizes so the modal shows real numbers
-    ALL_SIZES = ['XS', 'S', 'M', 'L', 'XL', 'XXL']
-    total_in_sizes = sum(sizes.values()) if sizes else 0
-    if total_in_sizes == 0 and product_stock > 0:
-        per_size = product_stock // len(ALL_SIZES)
-        remainder = product_stock % len(ALL_SIZES)
-        # Seed the DB so restock adds on top of real values, not 0
-        conn2 = sqlite3.connect(STORE_DB)
-        c2 = conn2.cursor()
-        for i, sz in enumerate(ALL_SIZES):
-            sz_stock = per_size + (1 if i < remainder else 0)
-            sizes[sz] = sz_stock
-            try:
-                c2.execute('INSERT INTO product_size_stock (product_id, size, stock) VALUES (?,?,?)',
-                           (pid, sz, sz_stock))
-            except:
-                c2.execute('UPDATE product_size_stock SET stock=? WHERE product_id=? AND size=?',
-                           (sz_stock, pid, sz))
-        conn2.commit()
-        conn2.close()
     return jsonify({'success': True, 'sizes': sizes})
 
 # SIZE RESTOCK API
@@ -2383,7 +2106,7 @@ def admin_restock_size(pid):
         for email in emails:
             nc.execute("INSERT INTO notifications (user_email, type, title, message, created_at) VALUES (?,?,?,?,?)",
                        (email, 'stock', f'📦 Back in Stock — {pname}',
-                        f'{pname}{(" — " + pdesc) if pdesc else ""} (Size {size}) has been restocked with {stock} units. Total now available: {new_stock} units. Grab yours before it sells out!', now))
+                        f'{pname}{(" — " + pdesc) if pdesc else ""} (Size {size}) has been restocked with {stock} units. Grab yours before it sells out!', now))
         nconn.commit()
         nconn.close()
     except Exception as e:
@@ -2441,11 +2164,8 @@ def admin_analytics():
     import json as _json
     from datetime import timedelta
     from collections import defaultdict
-
     conn = sqlite3.connect(STORE_DB)
     c = conn.cursor()
-
-    # ── Total stats ──────────────────────────────────────────
     c.execute('SELECT COUNT(*), COALESCE(SUM(total),0) FROM orders')
     total_orders, total_rev = c.fetchone()
     c.execute("SELECT COUNT(*) FROM orders WHERE status='delivered'")
@@ -2454,238 +2174,82 @@ def admin_analytics():
     cancelled = c.fetchone()[0]
     c.execute("SELECT COUNT(*) FROM orders WHERE status IN ('confirmed','processing')")
     pending = c.fetchone()[0]
-
-    # ── Revenue last 30 days ─────────────────────────────────
-    labels_30, rev_30, orders_30 = [], [], []
-    for i in range(29, -1, -1):
-        day = (datetime.now() - timedelta(days=i)).strftime('%Y-%m-%d')
-        lbl = (datetime.now() - timedelta(days=i)).strftime('%b %d')
-        c.execute('SELECT COALESCE(SUM(total),0), COUNT(*) FROM orders WHERE created_at LIKE ?', (day+'%',))
-        row = c.fetchone()
-        labels_30.append(lbl)
-        rev_30.append(round(row[0] * RATES.get(get_currency(), 1), 2))
-        orders_30.append(row[1])
-
-    # ── Order status breakdown ───────────────────────────────
-    c.execute("SELECT status, COUNT(*) FROM orders GROUP BY status")
-    status_rows = c.fetchall()
-    status_labels = [r[0] for r in status_rows]
-    status_counts = [r[1] for r in status_rows]
-
-    # ── Revenue by category ──────────────────────────────────
+    labels_30,rev_30,orders_30=[],[],[]
+    for i in range(29,-1,-1):
+        day=(datetime.now()-timedelta(days=i)).strftime('%Y-%m-%d')
+        lbl=(datetime.now()-timedelta(days=i)).strftime('%b %d')
+        c.execute('SELECT COALESCE(SUM(total),0),COUNT(*) FROM orders WHERE created_at LIKE ?',(day+'%',))
+        row=c.fetchone()
+        labels_30.append(lbl);rev_30.append(round(row[0]*RATES.get(get_currency(),1),2));orders_30.append(row[1])
     c.execute('SELECT items FROM orders')
-    all_items_rows = c.fetchall()
-    cat_rev = defaultdict(float)
+    all_items_rows=c.fetchall()
+    cat_rev=defaultdict(float);prod_qty=defaultdict(int);prod_rev=defaultdict(float)
     for row in all_items_rows:
         try:
-            items = _json.loads(row[0])
-            if isinstance(items, str): items = _json.loads(items)
+            items=_json.loads(row[0])
+            if isinstance(items,str):items=_json.loads(items)
             for it in items:
-                cat = it.get('category') or it.get('desc', 'Other') or 'Other'
-                # Try to get category from product
-                pid = it.get('id')
+                pid=it.get('id')
+                cat='Other'
                 if pid:
-                    c.execute('SELECT category FROM products WHERE id=?', (pid,))
-                    pr = c.fetchone()
-                    if pr: cat = pr[0]
-                cat_rev[cat] += it.get('price', 0) * it.get('qty', 1)
-        except: pass
-    cat_labels = list(cat_rev.keys())
-    cat_values = [round(v * RATES.get(get_currency(), 1), 2) for v in cat_rev.values()]
-
-    # ── Top selling products ─────────────────────────────────
-    prod_qty = defaultdict(int)
-    prod_rev = defaultdict(float)
-    for row in all_items_rows:
-        try:
-            items = _json.loads(row[0])
-            if isinstance(items, str): items = _json.loads(items)
-            for it in items:
-                key = it.get('name','?')
-                prod_qty[key] += it.get('qty', 1)
-                prod_rev[key] += it.get('price', 0) * it.get('qty', 1)
-        except: pass
-    top_products = sorted(prod_qty.items(), key=lambda x: x[1], reverse=True)[:8]
-
-    # ── Payment method breakdown ─────────────────────────────
+                    c.execute('SELECT category FROM products WHERE id=?',(pid,))
+                    pr=c.fetchone()
+                    if pr:cat=pr[0]
+                cat_rev[cat]+=it.get('price',0)*it.get('qty',1)
+                prod_qty[it.get('name','?')]+=it.get('qty',1)
+                prod_rev[it.get('name','?')]+=it.get('price',0)*it.get('qty',1)
+        except:pass
+    cat_labels=list(cat_rev.keys())
+    cat_values=[round(v*RATES.get(get_currency(),1),2) for v in cat_rev.values()]
+    c.execute("SELECT status,COUNT(*) FROM orders GROUP BY status")
+    status_rows=c.fetchall()
     try:
-        c.execute("SELECT payment_method, COUNT(*) FROM orders GROUP BY payment_method")
-        pay_rows = c.fetchall()
-    except:
-        pay_rows = []
-    pay_labels = [r[0] or 'Card' for r in pay_rows]
-    pay_counts = [r[1] for r in pay_rows]
-
-    # ── Top customers ────────────────────────────────────────
-    c.execute('SELECT user_email, COUNT(*), COALESCE(SUM(total),0) FROM orders GROUP BY user_email ORDER BY SUM(total) DESC LIMIT 8')
-    top_customers = c.fetchall()
-
-    # ── Avg order value ──────────────────────────────────────
-    avg_order = round(total_rev / total_orders, 2) if total_orders else 0
-
+        c.execute("SELECT payment_method,COUNT(*) FROM orders GROUP BY payment_method")
+        pay_rows=c.fetchall()
+    except:pay_rows=[]
+    c.execute('SELECT user_email,COUNT(*),COALESCE(SUM(total),0) FROM orders GROUP BY user_email ORDER BY SUM(total) DESC LIMIT 8')
+    top_customers=c.fetchall()
     conn.close()
-
-    # ── HTML ─────────────────────────────────────────────────
-    top_prod_html = ''.join(f'''<tr>
-        <td style="font-weight:600">{p[0]}</td>
-        <td style="color:var(--gold);font-weight:700">{p[1]} units</td>
-        <td style="color:var(--green)">{fmt(prod_rev.get(p[0],0))}</td>
-    </tr>''' for p in top_products) or '<tr><td colspan="3" style="color:var(--gray);text-align:center;padding:20px;">No sales data yet</td></tr>'
-
-    top_cust_html = ''.join(f'''<tr>
-        <td style="color:var(--gray);font-size:12px">{r[0]}</td>
-        <td style="color:var(--gold);font-weight:700">{r[1]} orders</td>
-        <td style="font-weight:600">{fmt(r[2])}</td>
-    </tr>''' for r in top_customers) or '<tr><td colspan="3" style="color:var(--gray);text-align:center;padding:20px;">No data yet</td></tr>'
-
+    top_products=sorted(prod_qty.items(),key=lambda x:x[1],reverse=True)[:8]
+    avg_order=round(total_rev/total_orders,2) if total_orders else 0
+    top_prod_html=''.join(f'<tr><td style="font-weight:600">{p[0]}</td><td style="color:var(--gold);font-weight:700">{p[1]} units</td><td style="color:var(--green)">{fmt(prod_rev.get(p[0],0))}</td></tr>' for p in top_products) or '<tr><td colspan="3" style="color:var(--gray);text-align:center;padding:20px;">No sales data yet</td></tr>'
+    top_cust_html=''.join(f'<tr><td style="color:var(--gray);font-size:12px">{r[0]}</td><td style="color:var(--gold);font-weight:700">{r[1]} orders</td><td style="font-weight:600">{fmt(r[2])}</td></tr>' for r in top_customers) or '<tr><td colspan="3" style="color:var(--gray);text-align:center;padding:20px;">No data yet</td></tr>'
     import json as _j
-    content = f'''
-<div class="page-header">
-  <div class="page-title">📈 <span>Analytics</span></div>
-  <div class="live-badge"><div class="live-dot"></div>LIVE DATA</div>
-</div>
-
-<!-- Summary stat cards -->
+    content=f'''
+<div class="page-header"><div class="page-title">📈 <span>Analytics</span></div></div>
 <div class="stats-grid" style="margin-bottom:24px;">
-  <div class="stat-card gold">
-    <div class="stat-label">💰 Total Revenue</div>
-    <div class="stat-value">{fmt(total_rev)}</div>
-    <div class="stat-sub">All time</div>
-  </div>
-  <div class="stat-card blue">
-    <div class="stat-label">📦 Total Orders</div>
-    <div class="stat-value">{total_orders}</div>
-    <div class="stat-sub">{pending} pending</div>
-  </div>
-  <div class="stat-card green">
-    <div class="stat-label">✅ Delivered</div>
-    <div class="stat-value">{delivered}</div>
-    <div class="stat-sub">{'%.0f'%((delivered/total_orders*100) if total_orders else 0)}% of orders</div>
-  </div>
-  <div class="stat-card red">
-    <div class="stat-label">💵 Avg Order Value</div>
-    <div class="stat-value">{fmt(avg_order)}</div>
-    <div class="stat-sub">{cancelled} cancelled</div>
-  </div>
+  <div class="stat-card gold"><div class="stat-label">💰 Total Revenue</div><div class="stat-value">{fmt(total_rev)}</div><div class="stat-sub">All time</div></div>
+  <div class="stat-card blue"><div class="stat-label">📦 Total Orders</div><div class="stat-value">{total_orders}</div><div class="stat-sub">{pending} pending</div></div>
+  <div class="stat-card green"><div class="stat-label">✅ Delivered</div><div class="stat-value">{delivered}</div><div class="stat-sub">{'%.0f'%((delivered/total_orders*100) if total_orders else 0)}% of orders</div></div>
+  <div class="stat-card red"><div class="stat-label">💵 Avg Order Value</div><div class="stat-value">{fmt(avg_order)}</div><div class="stat-sub">{cancelled} cancelled</div></div>
 </div>
-
-<!-- Revenue & Orders 30-day charts -->
 <div style="display:grid;grid-template-columns:1fr 1fr;gap:20px;margin-bottom:24px;">
-  <div class="card" style="padding:20px;">
-    <div class="card-header" style="padding:0 0 14px 0;border:none;">
-      <div class="card-title">📈 Revenue — Last 30 Days</div>
-    </div>
-    <canvas id="rev30Chart" height="160"></canvas>
-  </div>
-  <div class="card" style="padding:20px;">
-    <div class="card-header" style="padding:0 0 14px 0;border:none;">
-      <div class="card-title">📦 Orders — Last 30 Days</div>
-    </div>
-    <canvas id="ord30Chart" height="160"></canvas>
-  </div>
+  <div class="card" style="padding:20px;"><div class="card-header" style="padding:0 0 14px 0;border:none;"><div class="card-title">📈 Revenue — Last 30 Days</div></div><canvas id="rev30Chart" height="160"></canvas></div>
+  <div class="card" style="padding:20px;"><div class="card-header" style="padding:0 0 14px 0;border:none;"><div class="card-title">📦 Orders — Last 30 Days</div></div><canvas id="ord30Chart" height="160"></canvas></div>
 </div>
-
-<!-- Category revenue + Order status -->
 <div style="display:grid;grid-template-columns:1fr 1fr;gap:20px;margin-bottom:24px;">
-  <div class="card" style="padding:20px;">
-    <div class="card-header" style="padding:0 0 14px 0;border:none;">
-      <div class="card-title">🗂️ Revenue by Category</div>
-    </div>
-    <canvas id="catChart" height="200"></canvas>
-  </div>
-  <div class="card" style="padding:20px;">
-    <div class="card-header" style="padding:0 0 14px 0;border:none;">
-      <div class="card-title">🔄 Order Status Breakdown</div>
-    </div>
-    <canvas id="statusChart" height="200"></canvas>
-  </div>
+  <div class="card" style="padding:20px;"><div class="card-header" style="padding:0 0 14px 0;border:none;"><div class="card-title">🗂️ Revenue by Category</div></div><canvas id="catChart" height="200"></canvas></div>
+  <div class="card" style="padding:20px;"><div class="card-header" style="padding:0 0 14px 0;border:none;"><div class="card-title">🔄 Order Status</div></div><canvas id="statusChart" height="200"></canvas></div>
 </div>
-
-<!-- Payment methods + Top products -->
 <div style="display:grid;grid-template-columns:1fr 1fr;gap:20px;margin-bottom:24px;">
-  <div class="card" style="padding:20px;">
-    <div class="card-header" style="padding:0 0 14px 0;border:none;">
-      <div class="card-title">💳 Payment Methods</div>
-    </div>
-    <canvas id="payChart" height="200"></canvas>
-  </div>
-  <div class="card">
-    <div class="card-header">
-      <div class="card-title">🏆 Top Selling Products</div>
-    </div>
-    <table>
-      <thead><tr><th>Product</th><th>Units Sold</th><th>Revenue</th></tr></thead>
-      <tbody>{top_prod_html}</tbody>
-    </table>
-  </div>
+  <div class="card"><div class="card-header"><div class="card-title">🏆 Top Selling Products</div></div><table><thead><tr><th>Product</th><th>Units Sold</th><th>Revenue</th></tr></thead><tbody>{top_prod_html}</tbody></table></div>
+  <div class="card"><div class="card-header"><div class="card-title">👑 Top Customers</div></div><table><thead><tr><th>Customer</th><th>Orders</th><th>Total Spent</th></tr></thead><tbody>{top_cust_html}</tbody></table></div>
 </div>
-
-<!-- Top customers -->
-<div class="card" style="margin-bottom:24px;">
-  <div class="card-header">
-    <div class="card-title">👑 Top Customers</div>
-  </div>
-  <table>
-    <thead><tr><th>Customer</th><th>Orders</th><th>Total Spent</th></tr></thead>
-    <tbody>{top_cust_html}</tbody>
-  </table>
-</div>
-
 <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 <script>
 (function(){{
-  const gridColor = 'rgba(255,255,255,0.06)';
-  const textColor = '#8888a0';
-  const labels30  = {_j.dumps(labels_30)};
-  const rev30     = {_j.dumps(rev_30)};
-  const ord30     = {_j.dumps(orders_30)};
-  const catLbls   = {_j.dumps(cat_labels)};
-  const catVals   = {_j.dumps(cat_values)};
-  const stLbls    = {_j.dumps(status_labels)};
-  const stCounts  = {_j.dumps(status_counts)};
-  const payLbls   = {_j.dumps(pay_labels)};
-  const payCounts = {_j.dumps(pay_counts)};
-
-  new Chart(document.getElementById('rev30Chart'), {{
-    type:'line', data:{{ labels:labels30, datasets:[{{ label:'Revenue', data:rev30,
-      borderColor:'#e8b84b', backgroundColor:'rgba(232,184,75,0.08)',
-      borderWidth:2, pointBackgroundColor:'#e8b84b', pointRadius:3, fill:true, tension:0.4 }}] }},
-    options:{{ responsive:true, plugins:{{ legend:{{ display:false }} }},
-      scales:{{ x:{{ ticks:{{ color:textColor, font:{{ size:9 }} }}, grid:{{ color:gridColor }} }},
-                y:{{ ticks:{{ color:textColor, font:{{ size:9 }} }}, grid:{{ color:gridColor }} }} }} }}
-  }});
-
-  new Chart(document.getElementById('ord30Chart'), {{
-    type:'bar', data:{{ labels:labels30, datasets:[{{ label:'Orders', data:ord30,
-      backgroundColor:'rgba(61,142,248,0.7)', borderRadius:4 }}] }},
-    options:{{ responsive:true, plugins:{{ legend:{{ display:false }} }},
-      scales:{{ x:{{ ticks:{{ color:textColor, font:{{ size:9 }} }}, grid:{{ color:gridColor }} }},
-                y:{{ ticks:{{ color:textColor, font:{{ size:9 }}, stepSize:1 }}, grid:{{ color:gridColor }} }} }} }}
-  }});
-
-  new Chart(document.getElementById('catChart'), {{
-    type:'doughnut', data:{{ labels:catLbls, datasets:[{{ data:catVals,
-      backgroundColor:['rgba(232,184,75,0.8)','rgba(61,142,248,0.8)','rgba(168,85,247,0.8)','rgba(46,213,115,0.8)','rgba(255,71,87,0.8)'],
-      borderWidth:2, borderColor:'var(--surface)' }}] }},
-    options:{{ responsive:true, plugins:{{ legend:{{ position:'bottom', labels:{{ color:textColor, font:{{ size:11 }} }} }} }} }}
-  }});
-
-  new Chart(document.getElementById('statusChart'), {{
-    type:'doughnut', data:{{ labels:stLbls, datasets:[{{ data:stCounts,
-      backgroundColor:['rgba(232,184,75,0.8)','rgba(61,142,248,0.8)','rgba(168,85,247,0.8)','rgba(46,213,115,0.8)','rgba(255,71,87,0.8)'],
-      borderWidth:2, borderColor:'var(--surface)' }}] }},
-    options:{{ responsive:true, plugins:{{ legend:{{ position:'bottom', labels:{{ color:textColor, font:{{ size:11 }} }} }} }} }}
-  }});
-
-  new Chart(document.getElementById('payChart'), {{
-    type:'pie', data:{{ labels:payLbls, datasets:[{{ data:payCounts,
-      backgroundColor:['rgba(46,213,115,0.8)','rgba(61,142,248,0.8)','rgba(232,184,75,0.8)','rgba(168,85,247,0.8)','rgba(255,71,87,0.8)'],
-      borderWidth:2, borderColor:'var(--surface)' }}] }},
-    options:{{ responsive:true, plugins:{{ legend:{{ position:'bottom', labels:{{ color:textColor, font:{{ size:11 }} }} }} }} }}
-  }});
+  const g='rgba(255,255,255,0.06)',t='#8888a0';
+  const l30={_j.dumps(labels_30)},r30={_j.dumps(rev_30)},o30={_j.dumps(orders_30)};
+  const cl={_j.dumps(cat_labels)},cv={_j.dumps(cat_values)};
+  const sl={_j.dumps([r[0] for r in status_rows])},sc={_j.dumps([r[1] for r in status_rows])};
+  const COLORS=['rgba(232,184,75,0.8)','rgba(61,142,248,0.8)','rgba(168,85,247,0.8)','rgba(46,213,115,0.8)','rgba(255,71,87,0.8)'];
+  new Chart(document.getElementById('rev30Chart'),{{type:'line',data:{{labels:l30,datasets:[{{label:'Revenue',data:r30,borderColor:'#e8b84b',backgroundColor:'rgba(232,184,75,0.08)',borderWidth:2,fill:true,tension:0.4,pointRadius:2}}]}},options:{{responsive:true,plugins:{{legend:{{display:false}}}},scales:{{x:{{ticks:{{color:t,font:{{size:9}}}},grid:{{color:g}}}},y:{{ticks:{{color:t,font:{{size:9}}}},grid:{{color:g}}}}}}}}}});
+  new Chart(document.getElementById('ord30Chart'),{{type:'bar',data:{{labels:l30,datasets:[{{data:o30,backgroundColor:'rgba(61,142,248,0.7)',borderRadius:3}}]}},options:{{responsive:true,plugins:{{legend:{{display:false}}}},scales:{{x:{{ticks:{{color:t,font:{{size:9}}}},grid:{{color:g}}}},y:{{ticks:{{color:t,font:{{size:9}},stepSize:1}},grid:{{color:g}}}}}}}}}});
+  new Chart(document.getElementById('catChart'),{{type:'doughnut',data:{{labels:cl,datasets:[{{data:cv,backgroundColor:COLORS,borderWidth:2,borderColor:'var(--surface)'}}]}},options:{{responsive:true,plugins:{{legend:{{position:'bottom',labels:{{color:t,font:{{size:11}}}}}}}}}}}});
+  new Chart(document.getElementById('statusChart'),{{type:'doughnut',data:{{labels:sl,datasets:[{{data:sc,backgroundColor:COLORS,borderWidth:2,borderColor:'var(--surface)'}}]}},options:{{responsive:true,plugins:{{legend:{{position:'bottom',labels:{{color:t,font:{{size:11}}}}}}}}}}}});
 }})();
 </script>'''
-    return page(content, 'analytics', 'Analytics')
+    return page(content,'analytics','Analytics')
 
 
 @app.route('/admin-panel/records')
@@ -2764,4 +2328,4 @@ if __name__ == '__main__':
     print(f"\n  Password: Admin@1234")
     print("\n  Press CTRL+C to stop")
     print("="*55 + "\n")
-    app.run(debug=False, host='0.0.0.0', port=5001)
+    app.run(debug=True, host='0.0.0.0', port=5001)

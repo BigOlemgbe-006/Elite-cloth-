@@ -11,6 +11,8 @@ import hashlib
 from datetime import datetime
 
 DATABASE_URL = os.environ.get('DATABASE_URL')
+if DATABASE_URL and DATABASE_URL.startswith('postgres://'):
+    DATABASE_URL = DATABASE_URL.replace('postgres://'  , 'postgresql://'  , 1)
 
 if DATABASE_URL:
     import psycopg2
@@ -1424,7 +1426,7 @@ function updateSizeTotal(variant) {{
       <div class="form-group"><label class="form-label">Type</label><input name="type" id="edit-type" class="form-input"></div>
     </div>
     <div class="form-row">
-      <div class="form-group"><label class="form-label">Stock</label><input name="stock" id="edit-stock" type="number" class="form-input"></div>
+      <div class="form-group"><label class="form-label">Stock <span style="font-size:10px;color:var(--gray);font-weight:400;text-transform:none;letter-spacing:0;">(auto-calculated from size restocks)</span></label><input name="stock" id="edit-stock" type="number" class="form-input" readonly style="opacity:0.5;cursor:not-allowed;background:var(--bg);"></div>
     </div>
     <div class="form-group"><label class="form-label">Description</label><textarea name="description" id="edit-desc" class="form-input" rows="2"></textarea></div>
     <div style="display:flex;gap:10px;margin-top:8px;">
@@ -2328,4 +2330,5 @@ if __name__ == '__main__':
     print(f"\n  Password: Admin@1234")
     print("\n  Press CTRL+C to stop")
     print("="*55 + "\n")
-    app.run(debug=True, host='0.0.0.0', port=5001)
+    port = int(os.environ.get("PORT", 5001))
+    app.run(debug=False, host="0.0.0.0", port=port)
